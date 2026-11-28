@@ -1,0 +1,2 @@
+Noto Sans glyphs (Copyright Google LLC) are licensed under the SIL Open Font License 1.1: https://openfontlicense.org
+Glyph PBFs from github.com/protomaps/basemaps-assets @ 028c18f713baecad011301ff7a69acc39bcc2ae7

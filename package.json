@@ -1,0 +1,48 @@
+{
+  "name": "map-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Offline-first travel map: fill in countries, states, counties, cities and parks, and log camp spots (including ones with no name).",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "data": "node --max-old-space-size=6144 scripts/build-data.mjs",
+    "icons": "node scripts/make-icons.cjs",
+    "e2e": "node scripts/e2e.cjs"
+  },
+  "dependencies": {
+    "@preact/signals": "2.11.4",
+    "dexie": "4.4.7",
+    "maplibre-gl": "6.16.0",
+    "preact": "10.29.8",
+    "topojson-client": "3.1.0",
+    "workbox-window": "7.4.1"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.7",
+    "@preact/preset-vite": "2.10.6",
+    "@types/geojson": "7946.0.16",
+    "@types/topojson-client": "3.1.5",
+    "@types/topojson-specification": "1.0.5",
+    "fake-indexeddb": "6.2.7",
+    "mapshaper": "0.7.101",
+    "typescript": "6.0.3",
+    "us-atlas": "3.0.1",
+    "vite": "8.3.5",
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "4.1.12",
+    "workbox-build": "7.4.1",
+    "workbox-core": "7.4.1",
+    "workbox-expiration": "7.4.1",
+    "workbox-precaching": "7.4.1",
+    "workbox-routing": "7.4.1",
+    "workbox-strategies": "7.4.1"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}
