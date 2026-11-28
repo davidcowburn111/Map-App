@@ -51,7 +51,14 @@ export function MapView() {
     mapRef.current = ctl;
     zoom.value = view.zoom;
     startMapSync();
-    if (new URLSearchParams(location.search).has('e2e')) (window as unknown as { __app: unknown }).__app = { ctl, map: ctl.map, db };
+    if (new URLSearchParams(location.search).has('e2e'))
+      (window as unknown as { __app: unknown }).__app = {
+        ctl,
+        map: ctl.map,
+        get db() {
+          return db; // live binding: follows account switches
+        },
+      };
     const onResize = () => ctl.resize();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);

@@ -25,8 +25,12 @@ import {
 } from '../data/loader';
 import { BASEMAP_RASTER, OFM_FONTS_URL, OFM_SPRITE_URL, RASTER_SOURCES, type BasemapId, type OverlayId } from '../config/sources';
 import type { LayerId } from '../db/types';
+import { cacheProtocol, toCacheUrl, trimRuntimeCache } from '../offline/tileProtocol';
 
 maplibregl.setWorkerUrl(workerUrl);
+// Online tiles go through a cache-aware protocol so saved areas work offline (web and Android app).
+maplibregl.addProtocol('cache', cacheProtocol);
+void trimRuntimeCache().catch(() => undefined);
 
 export type PolyLayer = 'country' | 'admin1' | 'county' | 'park';
 export const SOURCE_OF: Record<LayerId, string> = { country: 'countries', admin1: 'admin1', county: 'counties', city: 'cities', park: 'parks' };
@@ -45,6 +49,8 @@ export interface ControllerOptions {
   onMove?: (view: { lng: number; lat: number; zoom: number }) => void;
   /** Which polygon layer a tap fills at the current zoom. */
   fillTarget: (zoom: number) => 'country' | 'admin1' | 'county';
+  /** Off-screen map used to render a shareable image: no controls, no gestures, readable pixels. */
+  capture?: boolean;
 }
 
 export type FeatureStates = Map<string, { s: number; i: number }>;
@@ -64,7 +70,7 @@ export class MapController {
   private ofmStyle: StyleSpecification | null = null;
   private selected: { source: string; id: string } | null = null;
   private suppressClickUntil = 0;
-  private geolocate: maplibregl.GeolocateControl;
+  private geolocate: maplibregl.GeolocateControl | null = null;
   dataVersion = 0;
   onData?: () => void;
 
@@ -76,39 +82,52 @@ export class MapController {
       style: buildStyle(glyphs),
       center: opts.center,
       zoom: opts.zoom,
-      minZoom: 0.6,
+      minZoom: opts.capture ? -1 : 0.6,
       maxZoom: 18,
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
       fadeDuration: 0,
-      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-      attributionControl: { compact: true },
+      pixelRatio: opts.capture ? 2 : Math.min(window.devicePixelRatio || 1, 2),
+      attributionControl: opts.capture ? false : { compact: true },
+      interactive: !opts.capture,
+      ...(opts.capture ? { canvasContextAttributes: { preserveDrawingBuffer: true } } : {}),
       transformRequest: (url, type) => {
         if ((type as unknown as string) === 'Glyphs') return { url: rewriteGlyphUrl(url, origin) };
         return undefined;
       },
     });
-    this.map.touchZoomRotate.disableRotation();
-    this.map.keyboard.disableRotation();
-    this.map.addControl(new maplibregl.ScaleControl({ unit: 'imperial', maxWidth: 90 }), 'bottom-left');
-    this.geolocate = new maplibregl.GeolocateControl({
-      positionOptions: { enableHighAccuracy: true, timeout: 20000 },
-      trackUserLocation: true,
-      showAccuracyCircle: true,
-      fitBoundsOptions: { maxZoom: 13 },
-    });
-    this.map.addControl(this.geolocate, 'top-right');
+    if (!opts.capture) {
+      this.map.touchZoomRotate.disableRotation();
+      this.map.keyboard.disableRotation();
+      this.map.addControl(new maplibregl.ScaleControl({ unit: 'imperial', maxWidth: 90 }), 'bottom-left');
+      this.geolocate = new maplibregl.GeolocateControl({
+        positionOptions: { enableHighAccuracy: true, timeout: 20000 },
+        trackUserLocation: true,
+        showAccuracyCircle: true,
+        fitBoundsOptions: { maxZoom: 13 },
+      });
+      this.map.addControl(this.geolocate, 'top-right');
+    }
 
     this.ready = new Promise((resolve) => {
       this.map.once('load', () => {
         const t = tentImage();
         this.map.addImage('tent', t, { pixelRatio: 2 });
+        this.collapseAttribution();
         resolve();
       });
     });
-    this.bindInteractions();
-    void this.loadData();
+    if (!opts.capture) this.bindInteractions();
+    this.dataLoaded = this.loadData();
+  }
+
+  /** Resolves when the bundled boundary, city and park layers have been added. */
+  dataLoaded: Promise<void>;
+
+  /** Keep the credits as a small (i) button instead of a banner over the map. */
+  collapseAttribution() {
+    setTimeout(() => this.map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), 50);
   }
 
   // ---------------- data ----------------
@@ -118,17 +137,15 @@ export class MapController {
     this.setSourceData('countries', world.countries);
     this.setSourceData('country-labels', labelPoints(world.countries, (p) => ({ ml: p.ml ?? 3 })));
     this.bump();
-    const idle = (fn: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 800 }) : setTimeout(fn, 50));
-    idle(async () => {
-      this.setSourceData('admin1', world.admin1);
-      this.setSourceData('admin1-labels', labelPoints(world.admin1));
-      const [lakes, parks, cities] = await Promise.all([loadLakes(), loadParks(), loadCities()]);
-      this.setSourceData('lakes', lakes);
-      this.setSourceData('parks', parksGeoJSON(parks.parks));
-      this.setSourceData('parks-poly', parks.polys);
-      this.setSourceData('cities', citiesGeoJSON(cities));
-      this.bump();
-    });
+    if (!this.opts.capture) await new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 800 }) : setTimeout(r, 50)));
+    this.setSourceData('admin1', world.admin1);
+    this.setSourceData('admin1-labels', labelPoints(world.admin1));
+    const [lakes, parks, cities] = await Promise.all([loadLakes(), loadParks(), loadCities()]);
+    this.setSourceData('lakes', lakes);
+    this.setSourceData('parks', parksGeoJSON(parks.parks));
+    this.setSourceData('parks-poly', parks.polys);
+    this.setSourceData('cities', citiesGeoJSON(cities));
+    this.bump();
   }
 
   private bump() {
@@ -151,7 +168,7 @@ export class MapController {
     this.flushStates(source);
   }
 
-  setGeoJSON(source: 'spots' | 'route' | 'areas' | 'marked-cities', data: FeatureCollection) {
+  setGeoJSON(source: 'spots' | 'route' | 'plan' | 'areas' | 'marked-cities', data: FeatureCollection) {
     void this.ready.then(() => (this.map.getSource(source) as GeoJSONSource | undefined)?.setData(data));
   }
 
@@ -210,6 +227,7 @@ export class MapController {
       try {
         await this.addOfm();
         ownLabels.forEach((l) => this.map.setLayoutProperty(l, 'visibility', 'none'));
+        this.collapseAttribution();
       } catch (e) {
         console.warn('Streets basemap unavailable', e);
         this.basemap = 'offline';
@@ -223,7 +241,7 @@ export class MapController {
       const def = RASTER_SOURCES[rasterId];
       this.map.addSource('bm-raster', {
         type: 'raster',
-        tiles: [def.tiles],
+        tiles: [toCacheUrl(def.tiles)],
         tileSize: def.tileSize,
         minzoom: def.minzoom,
         maxzoom: def.maxzoom,
@@ -232,6 +250,7 @@ export class MapController {
       });
       this.map.addLayer({ id: 'bm-raster', type: 'raster', source: 'bm-raster', paint: { 'raster-fade-duration': 0 } }, ANCHOR_BASEMAP);
     }
+    this.collapseAttribution();
   }
 
   private removeBasemap() {
@@ -246,8 +265,13 @@ export class MapController {
       this.ofmStyle = (await res.json()) as StyleSpecification;
     }
     const s = this.ofmStyle;
-    this.map.setSprite(OFM_SPRITE_URL);
-    for (const [sid, src] of Object.entries(s.sources)) this.map.addSource(`bm-${sid}`, src);
+    this.map.setSprite(toCacheUrl(OFM_SPRITE_URL));
+    for (const [sid, src] of Object.entries(s.sources)) {
+      const copy = { ...src } as typeof src & { url?: string; tiles?: string[] };
+      if (copy.url) copy.url = toCacheUrl(copy.url);
+      if (copy.tiles) copy.tiles = copy.tiles.map(toCacheUrl);
+      this.map.addSource(`bm-${sid}`, copy);
+    }
     for (const layer of s.layers) {
       const l = { ...layer, id: `bm-${layer.id}` } as LayerSpecification & { source?: string };
       if ('source' in layer && layer.source) l.source = `bm-${layer.source}`;
@@ -266,13 +290,14 @@ export class MapController {
         const def = RASTER_SOURCES['blm-sma'];
         this.map.addSource('ov-blm', {
           type: 'raster',
-          tiles: [def.tiles],
+          tiles: [toCacheUrl(def.tiles)],
           tileSize: def.tileSize,
           maxzoom: def.maxzoom,
           bounds: def.bounds,
           attribution: def.attribution,
         });
         this.map.addLayer({ id: 'ov-blm', type: 'raster', source: 'ov-blm', paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } }, ANCHOR_OVERLAY);
+        this.collapseAttribution();
       }
     } else if (this.map.getLayer('ov-blm')) {
       this.map.setPaintProperty('ov-blm', 'raster-opacity', this.overlayOpacity);
@@ -287,7 +312,7 @@ export class MapController {
     this.map.fitBounds(b, { padding: 60, maxZoom, duration: 800 });
   }
   locate() {
-    this.geolocate.trigger();
+    this.geolocate?.trigger();
   }
   getCenter() {
     const c = this.map.getCenter();
@@ -424,5 +449,5 @@ function rewriteGlyphUrl(url: string, origin: string): string {
   const stack = decodeURIComponent(rest.slice(0, slash));
   const range = rest.slice(slash + 1).replace('.pbf', '');
   if (stack === 'Noto Sans Regular' && BUNDLED_GLYPH_RANGES.has(range)) return `${prefix}noto-sans-regular/${range}.pbf`;
-  return OFM_FONTS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range);
+  return toCacheUrl(OFM_FONTS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range));
 }

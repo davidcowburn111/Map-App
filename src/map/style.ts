@@ -56,10 +56,12 @@ export const fillOpacity = (explicit: number, implied: number): ExpressionSpecif
   'interpolate',
   ['linear'],
   ['zoom'],
-  6,
+  5,
   opacityCase(explicit, implied),
-  11,
-  opacityCase(explicit * 0.55, implied * 0.6),
+  9,
+  opacityCase(explicit * 0.45, implied * 0.5),
+  12,
+  opacityCase(explicit * 0.18, implied * 0.2),
 ];
 const selected: ExpressionSpecification = ['boolean', ['feature-state', 'sel'], false];
 
@@ -120,6 +122,14 @@ export function buildStyle(glyphsUrl: string): StyleSpecification {
 
     // Saved offline areas + trip route
     { id: 'areas-line', type: 'line', source: 'areas', paint: { 'line-color': '#2f6f5e', 'line-width': 2, 'line-dasharray': [2, 1.5] } },
+    {
+      id: 'plan-line',
+      type: 'line',
+      source: 'plan',
+      filter: ['==', ['geometry-type'], 'LineString'],
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': ['coalesce', ['get', 'color'], '#3a6ea5'], 'line-width': 3, 'line-dasharray': [1.5, 1.2], 'line-opacity': 0.9 },
+    },
     {
       id: 'route-line',
       type: 'line',
@@ -241,6 +251,22 @@ export function buildStyle(glyphsUrl: string): StyleSpecification {
       },
       paint: { 'text-color': '#2f5426', 'text-halo-color': COLORS.halo, 'text-halo-width': 1.4 },
     },
+    // Planned stops (numbered)
+    {
+      id: 'plan-stop',
+      type: 'circle',
+      source: 'plan',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-radius': 11, 'circle-color': ['coalesce', ['get', 'color'], '#3a6ea5'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 },
+    },
+    {
+      id: 'plan-num',
+      type: 'symbol',
+      source: 'plan',
+      filter: ['==', ['geometry-type'], 'Point'],
+      layout: { 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true },
+      paint: { 'text-color': '#ffffff' },
+    },
     // Camp spots
     {
       id: 'spot-circle',
@@ -287,6 +313,7 @@ export function buildStyle(glyphsUrl: string): StyleSpecification {
       parks: geo('id'),
       spots: geo(undefined, { maxzoom: 14 }),
       route: geo(),
+      plan: geo(),
       areas: geo(),
     },
     layers,

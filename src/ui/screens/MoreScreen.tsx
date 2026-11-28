@@ -11,14 +11,25 @@ import { Field, Progress, Segmented, Toggle } from '../components/common';
 import { Icon } from '../components/Icon';
 import { formatDate } from '../../domain/dates';
 import { installPrompt, isStandalone } from '../../pwa';
+import { isNative } from '../../platform';
+import { ExportImportCard } from './ExportImportCard';
+import { AccountCard } from '../account/AccountCard';
+import { ManageSharesCard } from '../account/ShareLinks';
+import { TemplatesCard } from '../trips/Checklists';
+import { GetTheAppCard } from '../GetTheApp';
 
 export function MoreScreen() {
   return (
     <div class="screen" data-testid="more-screen">
       <h1>More</h1>
+      <AccountCard />
+      <GetTheAppCard />
       <InstallCard />
+      <ManageSharesCard />
       <BackupCard />
+      <ExportImportCard />
       <AreasCard />
+      <TemplatesCard />
       <RulesCard />
       <PrefsCard />
       <StorageCard />
@@ -30,7 +41,7 @@ export function MoreScreen() {
 }
 
 function InstallCard() {
-  if (isStandalone()) return null;
+  if (isStandalone() || isNative) return null;
   const p = installPrompt.value;
   return (
     <section class="card highlight">
@@ -212,6 +223,9 @@ function PrefsCard() {
       </Field>
       <Field label="Carriers to track signal for" hint="Comma separated">
         <input value={carriers} onInput={(e) => setCarriers((e.currentTarget as HTMLInputElement).value)} onBlur={() => updateSettings({ carriers: carriers.split(',').map((c) => c.trim()).filter(Boolean) })} />
+      </Field>
+      <Field label="Currency for trip costs" hint="3-letter code, e.g. USD, CAD, EUR">
+        <input value={st.currency} maxLength={3} onChange={(e) => { const v = (e.currentTarget as HTMLInputElement).value.trim().toUpperCase(); if (/^[A-Z]{3}$/.test(v)) void updateSettings({ currency: v }); }} />
       </Field>
       <Field label="Backup reminder (days)">
         <input type="number" min={1} value={st.backupReminderDays} onChange={(e) => updateSettings({ backupReminderDays: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 30) })} />

@@ -1,6 +1,11 @@
 import { useState } from 'preact/hooks';
 import { marks, settings, spots, stays, trips, updateSettings } from '../../state/store';
-import { mapRef, routeTripId, sheet, tab } from '../../state/ui';
+import { mapRef, routeTripId, sheet, shareImageReq, showToast, tab } from '../../state/ui';
+import { TripPlan } from '../trips/TripPlan';
+import { TripChecklists } from '../trips/Checklists';
+import { TripExpenses } from '../trips/Expenses';
+import { exportSpots } from './ExportImportCard';
+import { ShareLinkButton } from '../account/ShareLinks';
 import { deleteTrip, saveTrip, TRIP_COLORS } from '../../db/repo';
 import type { Trip } from '../../db/types';
 import { addDays, formatDate, formatRange, todayISO, type ISODate } from '../../domain/dates';
@@ -118,7 +123,10 @@ type TimelineItem =
   | { kind: 'stay'; date: ISODate; spotId: string; nights: number; label: string; ongoing: boolean }
   | { kind: 'visit'; date: ISODate; key: string; label: string; detail: string; color: string };
 
+type TripTab = 'timeline' | 'plan' | 'lists' | 'costs';
+
 function TripDetail({ trip, onBack, onEdit }: { trip: Trip; onBack: () => void; onEdit: () => void }) {
+  const [view, setView] = useState<TripTab>('timeline');
   const today = todayISO();
   const tripStays = stays.value.filter((s) => s.tripId === trip.id);
   const spotById = new Map(spots.value.map((s) => [s.id, s]));
@@ -146,6 +154,30 @@ function TripDetail({ trip, onBack, onEdit }: { trip: Trip; onBack: () => void; 
   };
 
   const days = Math.max(1, (trip.end ? Math.round((Date.parse(trip.end) - Date.parse(trip.start)) / 864e5) : Math.round((Date.parse(today) - Date.parse(trip.start)) / 864e5)) + 1);
+
+  const exportTrip = async (format: 'gpx' | 'kml') => {
+    const ids = new Set([...tripStays.map((s) => s.spotId), ...spots.value.filter((s) => s.tripId === trip.id).map((s) => s.id)]);
+    const list = spots.value.filter((s) => ids.has(s.id) && !(settings.value.exportSkipSecret && s.secret));
+    const stayRoute = tripStays
+      .slice()
+      .sort((a, b) => a.arrive.localeCompare(b.arrive))
+      .map((s) => spotById.get(s.spotId))
+      .filter((s): s is NonNullable<typeof s> => !!s)
+      .map((s) => [s.lng, s.lat] as [number, number]);
+    const planStops = (trip.plan ?? []).flatMap((d) => d.stops);
+    const planned = planStops.filter((p) => p.kind !== 'spot' || !ids.has(p.ref ?? ''));
+    try {
+      await exportSpots(format, list, trip.name, {
+        route: [
+          { name: `${trip.name} — camped`, coords: stayRoute },
+          { name: `${trip.name} — plan`, coords: planStops.map((p) => [p.lng, p.lat] as [number, number]) },
+        ],
+        extraPoints: planned.map((p) => ({ name: p.name, lat: p.lat, lng: p.lng, desc: p.note })),
+      });
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') showToast(`Export failed: ${(e as Error).message}`);
+    }
+  };
 
   return (
     <div class="screen" data-testid="trip-detail">
@@ -182,11 +214,39 @@ function TripDetail({ trip, onBack, onEdit }: { trip: Trip; onBack: () => void; 
           <Icon name="flag" size={16} /> {isActive ? 'End active trip' : 'Make active'}
         </button>
         <button class="btn" onClick={showOnMap} disabled={tripStays.length === 0}>
-          <Icon name="route" size={16} /> Show route on map
+          <Icon name="route" size={16} /> Route on map
+        </button>
+        <button class="btn" onClick={() => (shareImageReq.value = { extent: 'trip', tripId: trip.id })} data-testid="trip-share-image">
+          <Icon name="camera" size={16} /> Image
+        </button>
+        <ShareLinkButton kind="trip" tripId={trip.id} />
+        <button class="btn" onClick={() => exportTrip('gpx')}>
+          GPX
+        </button>
+        <button class="btn" onClick={() => exportTrip('kml')}>
+          KML
         </button>
       </div>
 
-      <h3>Timeline</h3>
+      <div class="tabs" role="tablist">
+        {(
+          [
+            ['timeline', 'Timeline'],
+            ['plan', 'Plan'],
+            ['lists', 'Lists'],
+            ['costs', 'Costs'],
+          ] as [TripTab, string][]
+        ).map(([v, label]) => (
+          <button role="tab" aria-selected={view === v} class={view === v ? 'on' : ''} onClick={() => setView(v)} data-testid={`trip-tab-${v}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === 'plan' && <TripPlan trip={trip} />}
+      {view === 'lists' && <TripChecklists tripId={trip.id} />}
+      {view === 'costs' && <TripExpenses trip={trip} />}
+      {view === 'timeline' && (
+      <>
       {items.length === 0 && <Empty>Nothing yet. Check in at camp spots or add visit dates to places during {formatRange(trip.start, trip.end ?? addDays(today, 0))}.</Empty>}
       <ol class="timeline">
         {items.map((it) => (
@@ -217,6 +277,8 @@ function TripDetail({ trip, onBack, onEdit }: { trip: Trip; onBack: () => void; 
           </li>
         ))}
       </ol>
+      </>
+      )}
     </div>
   );
 }

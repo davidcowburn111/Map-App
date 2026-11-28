@@ -1,24 +1,35 @@
 import { signal } from '@preact/signals';
-import { liveQuery } from 'dexie';
+import { liveQuery, type Subscription } from 'dexie';
 import { db, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../db/db';
-import type { Mark, SavedArea, Settings, Spot, Stay, Trip } from '../db/types';
+import type { Checklist, Expense, Mark, SavedArea, Settings, Spot, Stay, Trip } from '../db/types';
+import { ensureDefaultChecklist } from '../db/repo';
 
 export const marks = signal<Mark[]>([]);
 export const spots = signal<Spot[]>([]);
 export const stays = signal<Stay[]>([]);
 export const trips = signal<Trip[]>([]);
 export const areas = signal<SavedArea[]>([]);
+export const checklists = signal<Checklist[]>([]);
+export const expenses = signal<Expense[]>([]);
 export const settings = signal<Settings>(DEFAULT_SETTINGS);
 export const storeReady = signal(false);
 
+let subs: Subscription[] = [];
+
+/** Subscribe the signals above to the currently open database (call again after switching accounts). */
 export async function initStore() {
+  subs.forEach((s) => s.unsubscribe());
+  subs = [];
   settings.value = await loadSettings();
-  const sub = <T>(q: () => Promise<T>, s: { value: T }) => liveQuery(q).subscribe({ next: (v) => (s.value = v), error: (e) => console.error(e) });
+  await ensureDefaultChecklist().catch(() => undefined);
+  const sub = <T>(q: () => Promise<T>, s: { value: T }) => subs.push(liveQuery(q).subscribe({ next: (v) => (s.value = v), error: (e) => console.error(e) }));
   sub(() => db.marks.toArray(), marks);
   sub(() => db.spots.toArray(), spots);
   sub(() => db.stays.toArray(), stays);
   sub(() => db.trips.orderBy('start').reverse().toArray(), trips);
   sub(() => db.areas.orderBy('createdAt').reverse().toArray(), areas);
+  sub(() => db.checklists.toArray(), checklists);
+  sub(() => db.expenses.orderBy('date').toArray(), expenses);
   sub(async () => loadSettings(), settings);
   storeReady.value = true;
 }

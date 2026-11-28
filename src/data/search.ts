@@ -86,9 +86,11 @@ export async function search(q: string, spots: Spot[], limit = 30): Promise<Sear
   for (const e of all) consider(e);
   for (const s of spots) {
     const name = s.name || s.autoLabel;
+    const fname = fold(name);
     const text = fold(`${s.name ?? ''} ${s.autoLabel} ${s.tags.join(' ')} ${s.notes}`);
-    if (text.includes(fq))
-      hits.push({ kind: 'spot', id: s.id, name, detail: s.name ? s.autoLabel : 'Camp spot', lng: s.lng, lat: s.lat, zoom: 13, score: 80 });
+    // Your own spots win when their name starts with the search; otherwise places rank first.
+    const score = fname.startsWith(fq) ? 90 : fname.includes(' ' + fq) ? 45 : text.includes(fq) ? 20 : 0;
+    if (score) hits.push({ kind: 'spot', id: s.id, name, detail: s.name ? s.autoLabel : 'Camp spot', lng: s.lng, lat: s.lat, zoom: 13, score });
   }
   hits.sort((a, b) => b.score - a.score);
   return hits.slice(0, limit);

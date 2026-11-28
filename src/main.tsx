@@ -3,11 +3,24 @@ import './styles.css';
 import { App } from './app';
 import { initStore } from './state/store';
 import { setupPwa } from './pwa';
+import { openInitialDatabase, startAccount } from './sync/account';
+import { isNative } from './platform';
+import { ShareViewer } from './ui/ShareViewer';
+import './sync/shares';
 
 async function boot() {
+  const root = document.getElementById('app')!;
+  const shareId = new URLSearchParams(location.search).get('share');
+  if (shareId) {
+    render(<ShareViewer id={shareId} />, root);
+    return;
+  }
+  openInitialDatabase();
   await initStore();
-  render(<App />, document.getElementById('app')!);
-  setupPwa();
+  render(<App />, root);
+  if (!isNative) setupPwa();
+  void startAccount();
+  if (isNative) void import('./native').then((m) => m.setupNative());
 }
 
 boot().catch((e) => {

@@ -12,6 +12,9 @@ import { StatsScreen } from './ui/screens/StatsScreen';
 import { MoreScreen } from './ui/screens/MoreScreen';
 import { Icon } from './ui/components/Icon';
 import { settings, marks, spots } from './state/store';
+import { ShareImageModal } from './ui/ShareImageModal';
+import { PasswordRecoveryModal } from './ui/account/AccountCard';
+import { shareImageReq, isWide } from './state/ui';
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'map', label: 'Map', icon: 'map' },
@@ -56,7 +59,7 @@ export function App() {
         {tab.value === 'more' && <MoreScreen />}
       </main>
 
-      {tab.value === 'map' && s && (
+      {(tab.value === 'map' || isWide.value) && s && (
         <>
           {s.type === 'place' && <PlaceSheet key={`${s.layer}:${s.id}`} layer={s.layer} id={s.id} name={s.name} />}
           {s.type === 'spot' && <SpotSheet key={s.id} id={s.id} />}
@@ -66,6 +69,9 @@ export function App() {
           {s.type === 'saveArea' && <SaveAreaSheet />}
         </>
       )}
+
+      {shareImageReq.value && <ShareImageModal key={`${shareImageReq.value.extent}:${shareImageReq.value.tripId ?? ''}`} />}
+      <PasswordRecoveryModal />
 
       {t && (
         <div class={`toast ${s && tab.value === 'map' ? 'top' : ''}`} role="status" key={t.id}>
@@ -89,8 +95,10 @@ export function App() {
           <button
             class={tab.value === x.id ? 'on' : ''}
             onClick={() => {
-              tab.value = x.id;
-              if (x.id !== 'map') sheet.value = null;
+              // On a computer, tapping the open panel's tab again closes the panel.
+              const reselect = x.id === tab.value && x.id !== 'map' && isWide.value;
+              tab.value = reselect ? 'map' : x.id;
+              if (x.id !== 'map' && !isWide.value) sheet.value = null;
             }}
             data-testid={`tab-${x.id}`}
           >

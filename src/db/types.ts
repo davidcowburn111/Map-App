@@ -70,6 +70,8 @@ export interface Spot {
   notes: string;
   photoIds: string[];
   tripId?: string;
+  /** Secret spots are left out of share links, shared images and (optionally) exports. */
+  secret?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -85,6 +87,24 @@ export interface Stay {
   updatedAt: number;
 }
 
+export interface PlanStop {
+  id: string;
+  kind: 'spot' | 'place' | 'pin';
+  /** spot id, or `${layer}:${placeId}` for places */
+  ref?: string;
+  name: string;
+  lat: number;
+  lng: number;
+  note?: string;
+  done?: boolean;
+}
+
+export interface PlanDay {
+  id: string;
+  title?: string;
+  stops: PlanStop[];
+}
+
 export interface Trip {
   id: string;
   name: string;
@@ -92,6 +112,7 @@ export interface Trip {
   end?: ISODate | null;
   color: string;
   notes: string;
+  plan?: PlanDay[];
   createdAt: number;
   updatedAt: number;
 }
@@ -99,11 +120,61 @@ export interface Trip {
 export interface Photo {
   id: string;
   spotId: string;
-  blob: Blob;
-  thumb: Blob;
+  /** Missing until downloaded when the photo was synced from another device. */
+  blob?: Blob;
+  thumb?: Blob;
   w: number;
   h: number;
+  /** True when the image files live in the cloud and have not been uploaded/downloaded yet. */
+  pendingUpload?: boolean;
   createdAt: number;
+  updatedAt: number;
+}
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  checked: boolean;
+}
+
+export interface Checklist {
+  id: string;
+  name: string;
+  /** Template lists are reusable; trip lists belong to one trip. */
+  tripId: string | null;
+  items: ChecklistItem[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type ExpenseCategory = 'gas' | 'food' | 'fees' | 'lodging' | 'gear' | 'repairs' | 'other';
+
+export interface Expense {
+  id: string;
+  tripId: string | null;
+  date: ISODate;
+  category: ExpenseCategory;
+  amount: number;
+  currency: string;
+  note: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Record of a deletion, so other devices delete it too when syncing. */
+export interface Tombstone {
+  key: string; // `${table}:${id}`
+  table: string;
+  id: string;
+  deletedAt: number;
+}
+
+export interface WeatherCache {
+  key: string;
+  lat: number;
+  lng: number;
+  fetchedAt: number;
+  data: unknown;
 }
 
 export interface SavedArea {
@@ -139,4 +210,8 @@ export interface Settings {
   lastBackupAt: number | null;
   backupReminderDays: number;
   activeTripId: string | null;
+  currency: string;
+  displayName: string;
+  /** Leave secret spots out of GPX/KML exports. */
+  exportSkipSecret: boolean;
 }

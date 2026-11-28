@@ -2,7 +2,7 @@
 import { computed, effect, signal } from '@preact/signals';
 import type { FeatureCollection } from 'geojson';
 import { areas, marks, settings, spots, stays, trips } from '../state/store';
-import { dataVersion, mapRef, routeTripId, showAreas } from '../state/ui';
+import { dataVersion, mapRef, planTripId, routeTripId, showAreas } from '../state/ui';
 import { rollup, type Lookups, type PlaceRollup, type RollupMark, type RollupSpot } from '../domain/implied';
 import { index, loadManifest, type Manifest } from '../data/loader';
 import { STATUS_BY_ID } from '../domain/status';
@@ -44,6 +44,21 @@ export const rollups = computed<Map<string, PlaceRollup>>(() => {
   return rollup(ms, ss, makeLookups(manifest.value));
 });
 
+/** Map feature-states (fill colors) for every source, from place roll-ups. */
+export function featureStatesFor(r: Map<string, PlaceRollup>, implied: boolean): Record<string, FeatureStates> {
+  const by: Record<string, FeatureStates> = { countries: new Map(), admin1: new Map(), counties: new Map(), cities: new Map(), parks: new Map(), 'parks-poly': new Map() };
+  const src: Record<string, string[]> = { country: ['countries'], admin1: ['admin1'], county: ['counties'], city: ['cities'], park: ['parks', 'parks-poly'] };
+  for (const [key, v] of r) {
+    const i = key.indexOf(':');
+    const layer = key.slice(0, i);
+    const id = key.slice(i + 1);
+    const st = { s: v.explicit, i: implied ? v.implied : 0 };
+    if (!st.s && !st.i) continue;
+    for (const s of src[layer] ?? []) by[s].set(id, st);
+  }
+  return by;
+}
+
 export function startMapSync() {
   // Fill colors
   effect(() => {
@@ -51,17 +66,7 @@ export function startMapSync() {
     const r = rollups.value;
     const implied = settings.value.implied;
     if (!ctl) return;
-    const by: Record<string, FeatureStates> = { countries: new Map(), admin1: new Map(), counties: new Map(), cities: new Map(), parks: new Map(), 'parks-poly': new Map() };
-    const src: Record<string, string[]> = { country: ['countries'], admin1: ['admin1'], county: ['counties'], city: ['cities'], park: ['parks', 'parks-poly'] };
-    for (const [key, v] of r) {
-      const i = key.indexOf(':');
-      const layer = key.slice(0, i);
-      const id = key.slice(i + 1);
-      const st = { s: v.explicit, i: implied ? v.implied : 0 };
-      if (!st.s && !st.i) continue;
-      for (const s of src[layer] ?? []) by[s].set(id, st);
-    }
-    for (const [s, states] of Object.entries(by)) ctl.setStates(s, states);
+    for (const [s, states] of Object.entries(featureStatesFor(r, implied))) ctl.setStates(s, states);
   });
 
   // Marked cities (visible at every zoom)
@@ -112,6 +117,20 @@ export function startMapSync() {
       if (coords.length >= 2) fc.features.push({ type: 'Feature', properties: { color: trip.color }, geometry: { type: 'LineString', coordinates: coords } });
     }
     ctl.setGeoJSON('route', fc);
+  });
+
+  // Trip plan: dashed line through planned stops, numbered per trip
+  effect(() => {
+    const ctl = mapRef.current;
+    if (!ctl) return;
+    const trip = trips.value.find((t) => t.id === planTripId.value);
+    const fc: FeatureCollection = { type: 'FeatureCollection', features: [] };
+    if (trip?.plan) {
+      const stops = trip.plan.flatMap((d) => d.stops);
+      stops.forEach((s, i) => fc.features.push({ type: 'Feature', properties: { n: String(i + 1), name: s.name, color: trip.color }, geometry: { type: 'Point', coordinates: [s.lng, s.lat] } }));
+      if (stops.length >= 2) fc.features.push({ type: 'Feature', properties: { color: trip.color }, geometry: { type: 'LineString', coordinates: stops.map((s) => [s.lng, s.lat]) } });
+    }
+    ctl.setGeoJSON('plan', fc);
   });
 
   // Saved offline area outlines

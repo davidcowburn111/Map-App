@@ -3,7 +3,9 @@ import { computeStats, pct, type Count } from '../../domain/stats';
 import { rollups, manifest } from '../../map/sync';
 import { index, loadCities, loadCounties, loadParks, loadWorld } from '../../data/loader';
 import { spots, stays } from '../../state/store';
-import { dataVersion } from '../../state/ui';
+import { dataVersion, shareImageReq } from '../../state/ui';
+import { Icon } from '../components/Icon';
+import { ShareLinkButton } from '../account/ShareLinks';
 import { Progress, Segmented } from '../components/common';
 import { todayISO } from '../../domain/dates';
 import { LAND_LABEL } from '../labels';
@@ -55,7 +57,15 @@ export function StatsScreen() {
 
   return (
     <div class="screen" data-testid="stats-screen">
-      <h1>Your stats</h1>
+      <div class="row-between wrap">
+        <h1>Your stats</h1>
+        <div class="row gap">
+          <button class="btn" onClick={() => (shareImageReq.value = { extent: 'world' })} data-testid="share-image-btn">
+            <Icon name="camera" size={16} /> Image
+          </button>
+          <ShareLinkButton kind="map" />
+        </div>
+      </div>
       {stats.years.length > 0 && (
         <div class="scroll-x">
           <Segmented value={year} onChange={setYear} options={[{ value: 'all', label: 'All time' }, ...stats.years.map((y) => ({ value: String(y), label: String(y) }))]} />

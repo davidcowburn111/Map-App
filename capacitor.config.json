@@ -1,0 +1,11 @@
+{
+  "appId": "io.github.davidcowburn111.roamlog",
+  "appName": "Roamlog",
+  "webDir": "dist-app",
+  "android": {
+    "backgroundColor": "#f6f3ec"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

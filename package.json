@@ -1,7 +1,7 @@
 {
   "name": "map-app",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Offline-first travel map: fill in countries, states, counties, cities and parks, and log camp spots (including ones with no name).",
   "type": "module",
   "scripts": {
@@ -12,23 +12,36 @@
     "test": "vitest run",
     "data": "node --max-old-space-size=6144 scripts/build-data.mjs",
     "icons": "node scripts/make-icons.cjs",
-    "e2e": "node scripts/e2e.cjs"
+    "e2e": "node scripts/e2e.cjs",
+    "build:app": "vite build --mode app && cap sync android",
+    "apk": "npm run build:app && cd android && ./gradlew assembleRelease"
   },
   "dependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/filesystem": "8.1.5",
+    "@capacitor/share": "8.0.3",
+    "@photostructure/tz-lookup": "11.8.0",
     "@preact/signals": "2.11.4",
+    "@supabase/supabase-js": "2.119.0",
     "dexie": "4.4.7",
     "maplibre-gl": "6.16.0",
     "preact": "10.29.8",
+    "qrcode-generator": "2.0.4",
+    "suncalc": "1.9.0",
     "topojson-client": "3.1.0",
     "workbox-window": "7.4.1"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",
+    "@capacitor/cli": "8.6.2",
     "@preact/preset-vite": "2.10.6",
     "@types/geojson": "7946.0.16",
+    "@types/suncalc": "1.9.2",
     "@types/topojson-client": "3.1.5",
     "@types/topojson-specification": "1.0.5",
     "fake-indexeddb": "6.2.7",
+    "jsdom": "31.0.0",
     "mapshaper": "0.7.101",
     "typescript": "6.0.3",
     "us-atlas": "3.0.1",

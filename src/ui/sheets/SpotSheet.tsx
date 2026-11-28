@@ -7,12 +7,15 @@ import { settings, spots, stays, trips } from '../../state/store';
 import { mapRef, sheet, showToast } from '../../state/ui';
 import { addStay, checkIn, checkOut, deleteSpot, deleteStay } from '../../db/repo';
 import { db } from '../../db/db';
-import { addPhotos, deletePhoto } from '../photos';
+import { addPhotos, deletePhoto, photoBlob } from '../photos';
 import { ACCESS_LABEL, KIND_LABEL, LAND_LABEL, LEVEL, SHADE, SPOT_STATUS_LABEL } from '../labels';
 import { formatCoords } from '../../domain/geo';
 import { addDays, formatDate, formatRange, todayISO } from '../../domain/dates';
 import { nightCount } from '../../domain/stayRules';
 import { SPOT_COLORS } from '../../map/style';
+import { SunCard, WeatherCard } from '../components/SunWeather';
+import { shareText, shareOrSaveFile } from '../../platform';
+import { spotsToGpx } from '../../data/gpx';
 
 export function SpotSheet({ id }: { id: string }) {
   const spot = spots.value.find((s) => s.id === id);
@@ -36,13 +39,18 @@ export function SpotSheet({ id }: { id: string }) {
   };
 
   const share = async () => {
-    const text = `${title}\n${formatCoords(spot.lat, spot.lng)}\nhttps://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
     try {
-      if (navigator.share) await navigator.share({ title, text });
-      else {
-        await navigator.clipboard.writeText(text);
-        showToast('Copied to clipboard');
-      }
+      const shared = await shareText({ title, text: `${title}\n${formatCoords(spot.lat, spot.lng)}`, url: `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}` });
+      if (!shared) showToast('Copied to clipboard');
+    } catch {
+      /* cancelled */
+    }
+  };
+  const shareGpx = async () => {
+    const name = (spot.name || spot.autoLabel).replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'spot';
+    const file = new File([spotsToGpx([spot], { stays: spotStays, name: title })], `${name}.gpx`, { type: 'application/gpx+xml' });
+    try {
+      await shareOrSaveFile(file, { title });
     } catch {
       /* cancelled */
     }
@@ -106,6 +114,9 @@ export function SpotSheet({ id }: { id: string }) {
       </div>
 
       {(spotStays.length > 0 || (ev && ev.areaNights > 0)) && <StayCard spotId={id} />}
+
+      <WeatherCard lat={spot.lat} lng={spot.lng} />
+      <SunCard lat={spot.lat} lng={spot.lng} />
 
       <Photos spotId={id} photoIds={spot.photoIds} />
 
@@ -213,6 +224,9 @@ export function SpotSheet({ id }: { id: string }) {
         <button class="btn ghost" onClick={() => mapRef.current?.flyTo(spot.lng, spot.lat, 14)}>
           <Icon name="pin" size={18} /> Zoom to
         </button>
+        <button class="btn ghost" onClick={shareGpx}>
+          <Icon name="download" size={18} /> GPX
+        </button>
         <button class="btn ghost danger" onClick={remove}>
           <Icon name="trash" size={18} /> Delete spot
         </button>
@@ -229,14 +243,17 @@ function Photos({ spotId, photoIds }: { spotId: string; photoIds: string[] }) {
   useEffect(() => {
     let alive = true;
     const made: string[] = [];
-    void db.photos.where('spotId').equals(spotId).toArray().then((ps) => {
-      if (!alive) return;
-      const list = ps.map((p) => {
-        const u = URL.createObjectURL(p.thumb);
+    void db.photos.where('spotId').equals(spotId).toArray().then(async (ps) => {
+      const list: { id: string; thumb: string }[] = [];
+      for (const p of ps) {
+        const b = await photoBlob(p, 'thumb');
+        if (!alive) return;
+        if (!b) continue;
+        const u = URL.createObjectURL(b);
         made.push(u);
-        return { id: p.id, thumb: u };
-      });
-      setUrls(list);
+        list.push({ id: p.id, thumb: u });
+      }
+      if (alive) setUrls(list);
     });
     return () => {
       alive = false;
@@ -248,8 +265,9 @@ function Photos({ spotId, photoIds }: { spotId: string; photoIds: string[] }) {
   useEffect(() => {
     if (!open) return setFull(null);
     let u = '';
-    void db.photos.get(open).then((p) => {
-      if (p) setFull((u = URL.createObjectURL(p.blob)));
+    void db.photos.get(open).then(async (p) => {
+      const b = p ? await photoBlob(p, 'blob') : undefined;
+      if (b) setFull((u = URL.createObjectURL(b)));
     });
     return () => u && URL.revokeObjectURL(u);
   }, [open]);

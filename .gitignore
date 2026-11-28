@@ -4,3 +4,9 @@ dist
 test-results
 *.log
 .DS_Store
+dist-app
+android/app/build
+android/build
+android/.gradle
+android/local.properties
+*.apk

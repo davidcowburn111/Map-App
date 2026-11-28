@@ -32,6 +32,7 @@ export function SpotForm(props: { id?: string; lng: number; lat: number; accurac
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [signal, setSignal] = useState<SignalReport[]>(existing?.signal ?? []);
   const [stayTonight, setStayTonight] = useState(!existing && !!props.fromGps);
+  const [secret, setSecret] = useState(existing?.secret ?? false);
   const [saving, setSaving] = useState(false);
 
   // Long-press: the spot follows the map center (fixed pin) so it can be fine-tuned.
@@ -98,6 +99,7 @@ export function SpotForm(props: { id?: string; lng: number; lat: number; accurac
         ...(rating ? { rating } : {}),
         tags: tags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean),
         notes,
+        secret,
       };
       let id = existing?.id;
       if (existing) await updateSpot(existing.id, data);
@@ -233,6 +235,7 @@ export function SpotForm(props: { id?: string; lng: number; lat: number; accurac
       <Field label="Tags" hint="Comma separated, e.g. river, quiet, views">
         <input value={tags} onInput={(e) => setTags((e.currentTarget as HTMLInputElement).value)} />
       </Field>
+      <Toggle checked={secret} onChange={setSecret} label="Secret spot" hint="Never included in share links or shared images." />
       <Field label="Notes">
         <textarea rows={4} value={notes} placeholder="Directions, road conditions, neighbors, wind…" onInput={(e) => setNotes((e.currentTarget as HTMLTextAreaElement).value)} />
       </Field>

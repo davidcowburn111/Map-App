@@ -15,6 +15,10 @@ export type Sheet =
   | { type: 'legend' };
 
 export const tab = signal<Tab>('map');
+/** Computer-sized screen: screens open as a side panel and the map stays usable next to them. */
+const wideQuery = typeof matchMedia !== 'undefined' ? matchMedia('(min-width: 900px)') : null;
+export const isWide = signal(!!wideQuery?.matches);
+wideQuery?.addEventListener('change', (e) => (isWide.value = e.matches));
 export const sheet = signal<Sheet | null>(null);
 export type FillMode = 'auto' | 'country' | 'admin1' | 'county';
 export const fillMode = signal<FillMode>('auto');
@@ -22,6 +26,8 @@ export const fillMode = signal<FillMode>('auto');
 export const paint = signal<Status | null>(null);
 export const zoom = signal(3);
 export const routeTripId = signal<string | null>(null);
+/** Trip whose day-by-day plan is drawn on the map. */
+export const planTripId = signal<string | null>(null);
 export const showAreas = signal(false);
 /** True while the user positions a new/moved spot under the fixed center pin. */
 export const pinPlacing = signal(false);
@@ -45,6 +51,9 @@ export function showToast(msg: string, action?: Toast['action'], ms = 4000) {
 }
 
 export const mapRef: { current: MapController | null } = { current: null };
+
+/** Open the "share image" screen. */
+export const shareImageReq = signal<{ extent: 'world' | 'usa' | 'view' | 'trip'; tripId?: string } | null>(null);
 
 /** Remember what a mark looked like before a paint tap, for undo. */
 export const lastPaint = signal<{ key: string; prev: Mark | null } | null>(null);

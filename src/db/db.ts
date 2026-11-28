@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { KV, Mark, Photo, SavedArea, Settings, Spot, Stay, Trip } from './types';
+import type { Checklist, Expense, KV, Mark, Photo, SavedArea, Settings, Spot, Stay, Tombstone, Trip, WeatherCache } from './types';
 import { DEFAULT_RULES } from '../domain/stayRules';
 
 export class AppDB extends Dexie {
@@ -10,8 +10,12 @@ export class AppDB extends Dexie {
   photos!: EntityTable<Photo, 'id'>;
   areas!: EntityTable<SavedArea, 'id'>;
   kv!: EntityTable<KV, 'key'>;
+  tombstones!: EntityTable<Tombstone, 'key'>;
+  checklists!: EntityTable<Checklist, 'id'>;
+  expenses!: EntityTable<Expense, 'id'>;
+  weather!: EntityTable<WeatherCache, 'key'>;
 
-  constructor(name = 'roamlog') {
+  constructor(name = GUEST_DB) {
     super(name);
     this.version(1).stores({
       marks: '&key, layer, status, *tripIds, updatedAt',
@@ -22,10 +26,53 @@ export class AppDB extends Dexie {
       areas: '&id, createdAt',
       kv: '&key',
     });
+    this.version(2)
+      .stores({
+        stays: '&id, spotId, arrive, depart, tripId, updatedAt',
+        trips: '&id, start, end, updatedAt',
+        photos: '&id, spotId, createdAt, updatedAt',
+        tombstones: '&key, deletedAt',
+        checklists: '&id, tripId, updatedAt',
+        expenses: '&id, tripId, date, updatedAt',
+        weather: '&key, fetchedAt',
+      })
+      .upgrade((tx) =>
+        tx
+          .table('photos')
+          .toCollection()
+          .modify((p: Photo) => {
+            p.updatedAt ??= p.createdAt;
+          }),
+      );
   }
 }
 
-export const db = new AppDB();
+/** Data for people who have not signed in lives here. */
+export const GUEST_DB = 'roamlog';
+export const userDbName = (userId: string) => `roamlog-u-${userId}`;
+
+/**
+ * The open database. It is a live binding: signing in or out swaps it for that account's
+ * database, and every module that imports `db` sees the new one.
+ */
+export let db = new AppDB(GUEST_DB);
+
+export function useDatabase(name: string): AppDB {
+  if (db.name === name) return db;
+  db.close();
+  db = new AppDB(name);
+  return db;
+}
+
+/** Tables that sync to your account (areas, weather and kv stay on this device). */
+export const SYNC_TABLES = ['marks', 'spots', 'stays', 'trips', 'photos', 'checklists', 'expenses'] as const;
+export type SyncTable = (typeof SYNC_TABLES)[number];
+export const keyField = (t: SyncTable) => (t === 'marks' ? 'key' : 'id');
+
+/** Note a deletion so it reaches your other devices. Call inside a transaction that includes db.tombstones. */
+export function tomb(table: SyncTable, id: string) {
+  return db.tombstones.put({ key: `${table}:${id}`, table, id, deletedAt: Date.now() });
+}
 
 export const DEFAULT_SETTINGS: Settings = {
   implied: true,
@@ -39,6 +86,9 @@ export const DEFAULT_SETTINGS: Settings = {
   lastBackupAt: null,
   backupReminderDays: 30,
   activeTripId: null,
+  currency: 'USD',
+  displayName: '',
+  exportSkipSecret: false,
 };
 
 export async function loadSettings(): Promise<Settings> {
@@ -52,9 +102,14 @@ export async function loadSettings(): Promise<Settings> {
   };
 }
 
-export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
+/** Settings that follow your account to other devices (the rest, like the base map, are per device). */
+export const SYNCED_SETTINGS = ['implied', 'units', 'stayRules', 'carriers', 'backupReminderDays', 'activeTripId', 'currency', 'displayName', 'exportSkipSecret'] as const;
+
+export async function saveSettings(patch: Partial<Settings>, opts: { fromSync?: number } = {}): Promise<Settings> {
   const next = { ...(await loadSettings()), ...patch };
   await db.kv.put({ key: 'settings', value: next });
+  if (opts.fromSync) await db.kv.put({ key: 'settingsUpdatedAt', value: opts.fromSync });
+  else if (Object.keys(patch).some((k) => (SYNCED_SETTINGS as readonly string[]).includes(k))) await db.kv.put({ key: 'settingsUpdatedAt', value: Date.now() });
   return next;
 }
 
