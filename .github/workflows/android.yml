@@ -31,7 +31,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Build web assets for the app
-        run: npx vite build --mode app && npx cap sync android
+        run: |
+          # Fingerprint of the Android side (before cap sync touches anything) and the web code's build time,
+          # so the app knows which live updates it can take.
+          echo "NATIVE_HASH=$(node scripts/native-hash.mjs)" >> "$GITHUB_ENV"
+          echo "WEB_BUILD=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          export WEB_BUILD=$(git log -1 --format=%ct)
+          npx vite build --mode app && npx cap sync android
 
       # Optional: use your own signing key instead of the one in the repo.
       # Add repository secrets ANDROID_KEYSTORE_BASE64 (base64 of a .p12) and ANDROID_KEYSTORE_PASSWORD.
@@ -58,7 +64,9 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk roamlog.apk
           gh release create "$TAG" roamlog.apk \
             --title "Roamlog ${VERSION} (build ${BUILD_NUMBER})" \
-            --notes "Android app for Roamlog. On your phone, download **roamlog.apk**, open it and allow installing from your browser if Android asks. It installs over the previous version and keeps your data. Built from ${GITHUB_SHA::7}." \
+            --notes "Android app for Roamlog. On your phone, download **roamlog.apk**, open it and allow installing from your browser if Android asks. It installs over the previous version and keeps your data. After that, most updates install by themselves. Built from ${GITHUB_SHA::7}.
+
+          native: ${NATIVE_HASH}" \
             --target "$GITHUB_SHA" \
             --latest
 

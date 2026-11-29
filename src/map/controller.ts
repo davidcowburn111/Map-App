@@ -396,33 +396,56 @@ export class MapController {
 
   hitTest(point: { x: number; y: number }): TapResult {
     const map = this.map;
-    const pad = 12;
+    // Fingers are less precise than a mouse: give points a bigger tap target on touch screens.
+    const pad = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 22 : 12;
     const box: [[number, number], [number, number]] = [
       [point.x - pad, point.y - pad],
       [point.x + pad, point.y + pad],
     ];
     const has = (ids: string[]) => ids.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+    const dist = (f: MapGeoJSONFeature) => {
+      if (f.geometry.type !== 'Point') return Infinity;
+      const p = map.project(f.geometry.coordinates as [number, number]);
+      return Math.hypot(p.x - point.x, p.y - point.y);
+    };
     const nearest = (fs: MapGeoJSONFeature[]) => {
       let best: MapGeoJSONFeature | null = null;
       let bd = Infinity;
       for (const f of fs) {
-        if (f.geometry.type !== 'Point') continue;
-        const p = map.project(f.geometry.coordinates as [number, number]);
-        const d = Math.hypot(p.x - point.x, p.y - point.y);
+        const d = dist(f);
         if (d < bd) {
           bd = d;
           best = f;
         }
       }
-      return best;
+      return best ? { f: best, d: bd } : null;
     };
+    const asPlace = (f: MapGeoJSONFeature): TapResult => ({
+      kind: 'place',
+      layer: f.layer.id.startsWith('park') ? 'park' : 'city',
+      id: String(f.properties.id),
+      name: String(f.properties.n ?? ''),
+    });
+
+    // 1. A camp spot right under the finger wins.
     const spot = nearest(map.queryRenderedFeatures(box, { layers: has(['spot-circle']) }));
-    if (spot) return { kind: 'spot', id: String(spot.properties.id) };
-    const point2 = nearest(map.queryRenderedFeatures(box, { layers: has(['park-dot', 'marked-city', ...cityDotLayers]) }));
-    if (point2) {
-      const layer: LayerId = point2.layer.id === 'park-dot' ? 'park' : 'city';
-      return { kind: 'place', layer, id: String(point2.properties.id), name: String(point2.properties.n ?? '') };
-    }
+    if (spot && spot.d <= pad * 0.6) return { kind: 'spot', id: String(spot.f.properties.id) };
+    // 2. Tapping a city or park name counts as tapping that place.
+    const slop = Math.round(pad / 3);
+    const label = nearest(
+      map.queryRenderedFeatures(
+        [
+          [point.x - slop, point.y - slop],
+          [point.x + slop, point.y + slop],
+        ],
+        { layers: has([...cityLabelLayers, 'park-label']) },
+      ),
+    );
+    if (label) return asPlace(label.f);
+    // 3. Otherwise the closest spot, park or city dot within reach.
+    const dot = nearest(map.queryRenderedFeatures(box, { layers: has(['park-dot', 'marked-city', ...cityDotLayers]) }));
+    if (spot && (!dot || spot.d <= dot.d)) return { kind: 'spot', id: String(spot.f.properties.id) };
+    if (dot) return asPlace(dot.f);
     const target = this.opts.fillTarget(map.getZoom());
     const order: ('country' | 'admin1' | 'county')[] = target === 'county' ? ['county', 'admin1', 'country'] : target === 'admin1' ? ['admin1', 'country'] : ['country'];
     for (const layer of order) {

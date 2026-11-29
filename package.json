@@ -21,6 +21,7 @@
     "@capacitor/core": "8.6.2",
     "@capacitor/filesystem": "8.1.5",
     "@capacitor/share": "8.0.3",
+    "@capgo/capacitor-updater": "8.54.2",
     "@photostructure/tz-lookup": "11.8.0",
     "@preact/signals": "2.11.4",
     "@supabase/supabase-js": "2.119.0",

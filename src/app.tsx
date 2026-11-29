@@ -16,6 +16,7 @@ import { settings, marks, spots } from './state/store';
 import { ShareImageModal } from './ui/ShareImageModal';
 import { PasswordRecoveryModal } from './ui/account/AccountCard';
 import { shareImageReq, isWide } from './state/ui';
+import { downloadApk, nativeUpdate } from './native';
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'map', label: 'Map', icon: 'map' },
@@ -71,6 +72,18 @@ export function App() {
           {s.type === 'search' && <SearchSheet />}
           {s.type === 'saveArea' && <SaveAreaSheet />}
         </>
+      )}
+
+      {nativeUpdate.value && (
+        <div class="update-banner" role="status" data-testid="update-banner">
+          <span>A new version of Roamlog is ready to install.</span>
+          <button class="btn small primary" onClick={downloadApk}>
+            Update
+          </button>
+          <button class="icon-btn small" aria-label="Later" onClick={() => (nativeUpdate.value = null)}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
       )}
 
       {shareImageReq.value && <ShareImageModal key={`${shareImageReq.value.extent}:${shareImageReq.value.tripId ?? ''}`} />}

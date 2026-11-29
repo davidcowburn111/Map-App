@@ -2,7 +2,7 @@ import { useMemo } from 'preact/hooks';
 import qrcode from 'qrcode-generator';
 import { APK_URL, SITE_URL } from '../config/backend';
 import { isNative } from '../platform';
-import { APP_VERSION, checkForUpdate } from '../native';
+import { appInfo, checkForUpdate, downloadApk, nativeUpdate } from '../native';
 import { Icon } from './components/Icon';
 import { showToast } from '../state/ui';
 
@@ -15,23 +15,35 @@ function qrSvg(text: string): string {
 
 export function GetTheAppCard() {
   const svg = useMemo(() => qrSvg(APK_URL), []);
-  if (isNative)
+  if (isNative) {
+    const built = __WEB_BUILD__ ? new Date(__WEB_BUILD__ * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'dev';
     return (
-      <section class="card">
+      <section class="card" data-testid="app-version">
         <h3>App version</h3>
-        <p class="small muted">Roamlog {APP_VERSION} for Android. The same account works on the website: {SITE_URL.replace(/^https:\/\//, '')}</p>
-        <button
-          class="btn small"
-          onClick={async () => {
-            const r = await checkForUpdate(true);
-            if (r === 'none') showToast("You're on the latest version");
-            if (r === 'error') showToast("Couldn't check for updates");
-          }}
-        >
-          Check for updates
-        </button>
+        <p class="small muted">
+          Roamlog {__APP_VERSION__} for Android · app build {appInfo.value?.versionCode ?? '…'} · updated {built}. Updates install by themselves. The same account works on the website: {SITE_URL.replace(/^https:\/\//, '')}
+        </p>
+        {nativeUpdate.value ? (
+          <button class="btn primary small" onClick={downloadApk}>
+            <Icon name="download" size={16} /> Install the new app version
+          </button>
+        ) : (
+          <button
+            class="btn small"
+            onClick={async () => {
+              showToast('Checking…', undefined, 2000);
+              const r = await checkForUpdate(true);
+              if (r === 'none') showToast("You're on the latest version");
+              if (r === 'error') showToast("Couldn't check for updates");
+              if (r === 'native' && !nativeUpdate.value) showToast('A new app version is being built. Try again in a few minutes.');
+            }}
+          >
+            Check for updates
+          </button>
+        )}
       </section>
     );
+  }
   const desktop = matchMedia('(pointer: fine)').matches;
   return (
     <section class="card get-app" data-testid="get-app">

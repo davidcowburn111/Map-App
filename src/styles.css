@@ -1757,3 +1757,36 @@ ol.tl {
   flex-wrap: wrap;
   gap: 8px;
 }
+.update-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  z-index: 75;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: var(--shadow);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.update-banner span {
+  flex: 1;
+}
+.update-banner .btn {
+  background: #fff;
+  color: var(--accent);
+}
+.update-banner .icon-btn {
+  color: #fff;
+}
+@media (min-width: 900px) {
+  .update-banner {
+    left: auto;
+    width: 420px;
+  }
+}

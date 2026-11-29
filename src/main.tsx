@@ -8,6 +8,9 @@ import { isNative } from './platform';
 import { ShareViewer } from './ui/ShareViewer';
 import './sync/shares';
 
+// Lets the update test tell two builds apart (unset in real builds).
+if (import.meta.env.VITE_E2E_MARKER) (window as unknown as { __build: string }).__build = import.meta.env.VITE_E2E_MARKER;
+
 async function boot() {
   const root = document.getElementById('app')!;
   const shareId = new URLSearchParams(location.search).get('share');

@@ -27,6 +27,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The Android app updates itself from here: its web code plus a list of files with checksums.
+      - name: Publish the Android app's live update
+        run: |
+          export WEB_BUILD=$(git log -1 --format=%ct)
+          npx vite build --mode app
+          node scripts/app-update.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

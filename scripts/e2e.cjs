@@ -163,6 +163,33 @@ async function makeJpeg(page, name, exifDate) {
     ok(utahVisits.some((v) => v.date === '2026-05-02' && v.end === '2026-05-06'), `visit saved as a date range (${JSON.stringify(utahVisits)})`);
     await page.click('[data-testid=place-sheet] [aria-label=Close]');
 
+    // 2b. City names are easy to tap (the label, not only the tiny dot)
+    await page.evaluate(() => window.__app.map.jumpTo({ center: [-108.6, 39.1], zoom: 7.2 }));
+    await page.evaluate(() => new Promise((r) => { window.__app.map.once('idle', r); setTimeout(r, 8000); }));
+    const labelTap = await page.evaluate(() => {
+      const map = window.__app.map;
+      const ids = map.getStyle().layers.map((l) => l.id).filter((id) => id.startsWith('city-label-'));
+      const r = document.querySelector('[data-testid=map]').getBoundingClientRect();
+      for (const f of map.queryRenderedFeatures({ layers: ids })) {
+        const p = map.project(f.geometry.coordinates);
+        // Walk sideways from the dot to find a spot on the label's text, well away from the dot itself.
+        for (const dx of [40, -40, 32, -32, 48, -48]) {
+          const hit = map.queryRenderedFeatures([p.x + dx, p.y], { layers: ids }).find((g) => g.properties.id === f.properties.id);
+          // Only a label you can actually see (not under the search bar or buttons).
+          const top = document.elementFromPoint(r.left + p.x + dx, r.top + p.y);
+          if (hit && top && top.tagName === 'CANVAS') return { name: f.properties.n, x: r.left + p.x + dx, y: r.top + p.y };
+        }
+      }
+      return null;
+    });
+    if (labelTap) {
+      await page.touchscreen.tap(labelTap.x, labelTap.y);
+      await page.waitForSelector('[data-testid=place-sheet]', { timeout: 5000 }).catch(() => null);
+      const got = await page.locator('[data-testid=place-sheet] h2').textContent().catch(() => '');
+      ok(got === labelTap.name, `tapping a city's name opens it (${labelTap.name} → ${got})`);
+      await page.click('[data-testid=place-sheet] [aria-label=Close]').catch(() => {});
+    } else ok(false, 'found a city label to tap');
+
     // 3. Paint mode: tap Colorado
     await page.click('[data-testid=paint-mode]');
     await page.evaluate(() => window.__app.map.jumpTo({ center: [-105.5, 39], zoom: 5.5 }));

@@ -14,7 +14,7 @@ Everything works **without signal**.
 
 | Where | How |
 |---|---|
-| **Android phone** | Download **[roamlog.apk](https://github.com/davidcowburn111/Map-App/releases/latest/download/roamlog.apk)**, open it, and allow installing from your browser if Android asks. New versions install over the old one, and the app tells you when one is out. |
+| **Android phone** | Download **[roamlog.apk](https://github.com/davidcowburn111/Map-App/releases/latest/download/roamlog.apk)**, open it, and allow installing from your browser if Android asks. After that the app **updates itself**. Occasionally it shows a banner asking you to install a new version; that installs over the old one and keeps your data. |
 | **Computer** | Open **https://davidcowburn111.github.io/Map-App/**. On a big screen the Trips, Stats and More panels open beside the map. More → "Get the Android app" shows a QR code for your phone. |
 | **Any phone, no APK** | Open the website in Chrome and choose ⋮ → **Install app**. |
 
@@ -143,6 +143,12 @@ Files go into each person's **Apps/Roamlog** folder in OneDrive.
 
 - The APK is a [Capacitor](https://capacitorjs.com) wrapper around the same web app, with all map data bundled inside so it works offline from the very first launch.
 - The **Android app (APK)** workflow builds a signed APK on every push and publishes it as the latest GitHub Release.
+
+**Automatic updates.** Pushing to the repo is all it takes to update everyone:
+- **Website and installed web app:** the new version downloads in the background and switches over when the app is opened or next goes to the background. It never switches while an offline map is downloading or a form is open.
+- **Android app, most changes:** the **Deploy to GitHub Pages** workflow also publishes the app's web code under `app-update/` with a list of files and checksums ([`scripts/app-update.mjs`](scripts/app-update.mjs)). The app ([`src/native.ts`](src/native.ts), using [Capacitor Updater](https://github.com/Cap-go/capacitor-updater) in self-hosted mode) checks when it starts, when it comes back to the screen, and hourly. It downloads only the files that changed and switches to them when that can't interrupt anything. If a new version fails to start, it rolls back on its own. No data is sent to Capgo's servers.
+- **Android app, when the Android side changed** (Android code, Capacitor config or native plugins; fingerprinted by [`scripts/native-hash.mjs`](scripts/native-hash.mjs)): web updates pause for that phone, and a banner offers the new APK once it's published. Android always needs one tap to install an APK.
+- Builds made on your own computer never update themselves.
 - A small built-in plugin (`PhotoLibraryPlugin.java`) reads the phone's gallery by date so the app can suggest photos from when you were somewhere. Android asks for photo access the first time; choosing "selected photos only" also works.
 
 **Signing:**

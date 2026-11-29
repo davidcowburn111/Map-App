@@ -10,6 +10,8 @@ android {
         // CI sets BUILD_NUMBER so every APK can install over the previous one.
         versionCode((System.getenv("BUILD_NUMBER") ?: "1").toInteger())
         versionName "${rootProject.ext.appVersion}" + (System.getenv("BUILD_NUMBER") ? "." + System.getenv("BUILD_NUMBER") : "")
+        // Fingerprint of the Android-side code (scripts/native-hash.mjs); live updates check it.
+        resValue "string", "roamlog_native_hash", (System.getenv("NATIVE_HASH") ?: "dev")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

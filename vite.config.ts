@@ -13,6 +13,8 @@ export default defineConfig(({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
       __BUILD_NUMBER__: JSON.stringify(process.env.BUILD_NUMBER ?? ''),
+      // When this web code was made (commit time); live updates only move forward.
+      __WEB_BUILD__: JSON.stringify(Number(process.env.WEB_BUILD ?? 0)),
     },
     plugins: [
       preact(),
