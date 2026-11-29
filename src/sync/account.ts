@@ -3,9 +3,8 @@ import { effect, signal } from '@preact/signals';
 import type { RealtimeChannel, Session, SupabaseClient } from '@supabase/supabase-js';
 import { AppDB, db, GUEST_DB, SYNC_TABLES, useDatabase, userDbName } from '../db/db';
 import { checklists, expenses, initStore, marks, settings, spots, stays, trips } from '../state/store';
-import { copyAllData, photoPath, syncOnce } from './engine';
+import { copyAllData, syncOnce } from './engine';
 import { getClient, SupabaseBackend } from './supabase';
-import { registerCloudPhotoLoader } from '../ui/photos';
 import { SITE_URL, syncConfigured } from '../config/backend';
 import { isNative } from '../platform';
 
@@ -136,8 +135,6 @@ async function runSync() {
 function startLoop(client: SupabaseClient, uid: string) {
   stopLoop();
   backend = new SupabaseBackend(client, uid);
-  const b = backend;
-  registerCloudPhotoLoader((p, kind) => b.downloadPhoto(photoPath(uid, p.id, kind)));
   channel = client
     .channel(`records-${uid}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'records', filter: `user_id=eq.${uid}` }, () => {
@@ -156,7 +153,6 @@ function stopLoop() {
   if (channel && sb) void sb.removeChannel(channel);
   channel = null;
   backend = null;
-  registerCloudPhotoLoader(null);
   syncStatus.value = { state: 'off', lastSyncAt: null };
 }
 

@@ -6,7 +6,6 @@ import { syncOnce, copyAllData, type PushRow, type RemoteRow, type SyncBackend }
 /** In-memory stand-in for the Supabase `records` table + storage, with the same LWW rules. */
 class MemoryServer {
   rows = new Map<string, RemoteRow>();
-  files = new Map<string, Blob>();
   clock = 0;
   backend(userId: string): SyncBackend {
     const srv = this;
@@ -28,17 +27,6 @@ class MemoryServer {
           if (cur && !(cur.client_updated_at < r.client_updated_at)) continue;
           srv.rows.set(key, { ...r, server_updated_at: new Date(Date.UTC(2030, 0, 1) + ++srv.clock).toISOString() });
         }
-      },
-      async uploadPhoto(path, blob) {
-        srv.files.set(path, blob);
-      },
-      async downloadPhoto(path) {
-        const b = srv.files.get(path);
-        if (!b) throw new Error('missing');
-        return b;
-      },
-      async removePhotos(paths) {
-        paths.forEach((p) => srv.files.delete(p));
       },
     };
   }
@@ -113,17 +101,30 @@ describe('sync engine', () => {
     expect((await laptop.marks.get('admin1:X'))?.status).toBe('lived');
   });
 
-  it('uploads photos and lets the other device fetch them', async () => {
+  it('syncs photo details but never the files, and keeps each device\'s own files', async () => {
     const t = Date.now();
     await phone.spots.put(spot('s1', t));
-    await phone.photos.put({ id: 'p1', spotId: 's1', blob: new Blob(['full']), thumb: new Blob(['th']), w: 10, h: 10, pendingUpload: true, createdAt: t, updatedAt: t });
+    await phone.photos.put({
+      id: 'p1', spotId: 's1', kind: 'photo', mime: 'image/jpeg', w: 10, h: 10, caption: 'Sunset', takenAt: t, preview: 'data:image/jpeg;base64,AA',
+      original: new Blob(['full']), thumb: new Blob(['th']), galleryId: 'g1', pendingUpload: true,
+      store: { provider: 'dropbox', id: 'id:abc', path: '/2026/x.jpg' }, origin: { deviceId: 'phone', deviceName: 'Android app', where: 'gallery' },
+      createdAt: t, updatedAt: t,
+    });
     await syncOnce(phone, srv.backend('u1'));
-    expect([...srv.files.keys()].sort()).toEqual(['u1/p1.thumb.webp', 'u1/p1.webp']);
-    expect((await phone.photos.get('p1'))?.pendingUpload).toBe(false);
+    const sent = srv.rows.get('photos:p1')?.data ?? {};
+    expect(sent).toMatchObject({ caption: 'Sunset', store: { provider: 'dropbox' }, origin: { where: 'gallery' } });
+    for (const k of ['original', 'thumb', 'blob', 'galleryId', 'pendingUpload']) expect(sent).not.toHaveProperty(k);
     await syncOnce(laptop, srv.backend('u1'));
-    const p = await laptop.photos.get('p1');
-    expect(p?.blob).toBeUndefined(); // fetched on demand
-    expect(srv.rows.get('photos:p1')?.data).not.toHaveProperty('blob');
+    expect((await laptop.photos.get('p1'))?.caption).toBe('Sunset');
+    // A caption edited on the laptop comes back to the phone without losing the phone's own files.
+    const lp = (await laptop.photos.get('p1'))!;
+    await laptop.photos.put({ ...lp, caption: 'Sunset at camp', updatedAt: t + 5000 });
+    await syncOnce(laptop, srv.backend('u1'));
+    await syncOnce(phone, srv.backend('u1'));
+    const pp = (await phone.photos.get('p1'))!;
+    expect(pp.caption).toBe('Sunset at camp');
+    expect(pp.galleryId).toBe('g1');
+    expect(pp.original).toBeTruthy();
   });
 
   it('syncs account-wide settings but not per-device ones', async () => {

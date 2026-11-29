@@ -168,7 +168,7 @@ export class MapController {
     this.flushStates(source);
   }
 
-  setGeoJSON(source: 'spots' | 'route' | 'plan' | 'areas' | 'marked-cities', data: FeatureCollection) {
+  setGeoJSON(source: 'spots' | 'route' | 'plan' | 'timeline' | 'areas' | 'marked-cities', data: FeatureCollection) {
     void this.ready.then(() => (this.map.getSource(source) as GeoJSONSource | undefined)?.setData(data));
   }
 

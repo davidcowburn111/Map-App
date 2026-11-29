@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { marks, settings, spots, stays, trips, updateSettings } from '../../state/store';
-import { mapRef, routeTripId, sheet, shareImageReq, showToast, tab } from '../../state/ui';
+import { mapRef, routeTripId, sheet, shareImageReq, showToast, tab, timelinePeriod } from '../../state/ui';
+import { JournalCard } from '../journal/Journal';
 import { TripPlan } from '../trips/TripPlan';
 import { TripChecklists } from '../trips/Checklists';
 import { TripExpenses } from '../trips/Expenses';
@@ -247,6 +248,13 @@ function TripDetail({ trip, onBack, onEdit }: { trip: Trip; onBack: () => void; 
       {view === 'costs' && <TripExpenses trip={trip} />}
       {view === 'timeline' && (
       <>
+      <button class="btn small" onClick={() => ((timelinePeriod.value = { from: trip.start, to: trip.end ?? today, label: trip.name }), (tab.value = 'timeline'))} data-testid="trip-full-timeline">
+        <Icon name="calendar" size={16} /> Full timeline with notes & photos
+      </button>
+      <JournalCard target={{ tripId: trip.id }} defaultRange={(() => {
+        const d = today >= trip.start && (!trip.end || today <= trip.end) ? today : trip.start;
+        return { from: d, to: d };
+      })()} title="Trip notes" />
       {items.length === 0 && <Empty>Nothing yet. Check in at camp spots or add visit dates to places during {formatRange(trip.start, trip.end ?? addDays(today, 0))}.</Empty>}
       <ol class="timeline">
         {items.map((it) => (

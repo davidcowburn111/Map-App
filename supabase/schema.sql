@@ -1,11 +1,13 @@
--- Roamlog backend schema for Supabase (accounts, sync, share links, photo storage).
+-- Roamlog backend schema for Supabase (accounts, sync, share links, connections to people's own photo storage).
+-- Photos and videos are NOT stored in Supabase: they live on each device and in each person's own cloud
+-- (see supabase/functions/storage-auth). Only photo details (caption, date, where the file is) sync here.
 -- Already applied to project mnyyixprcboanzqaltgn. To set up a new project, run this in the SQL editor,
 -- then put the new project's URL and publishable key in src/config/backend.ts (or VITE_SUPABASE_URL / VITE_SUPABASE_KEY).
 
 -- 1. Every synced record (places, spots, stays, trips, photo metadata, checklists, expenses, settings)
 create table public.records (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  tbl text not null check (tbl in ('marks', 'spots', 'stays', 'trips', 'photos', 'checklists', 'expenses', 'settings')),
+  tbl text not null check (tbl in ('marks', 'spots', 'stays', 'trips', 'photos', 'checklists', 'expenses', 'settings', 'entries')),
   id text not null check (char_length(id) between 1 and 200),
   data jsonb,
   deleted boolean not null default false,
@@ -71,12 +73,14 @@ grant execute on function public.pull_records(timestamptz, text, text, integer) 
 -- Live updates between your devices
 alter publication supabase_realtime add table public.records;
 
--- 2. Read-only share links (a snapshot of your map or a trip)
+-- 2. Read-only share links (a snapshot of your map, a trip, or your timeline for a period)
 create table public.shares (
   id text primary key check (char_length(id) between 12 and 64),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  kind text not null check (kind in ('map', 'trip')),
+  kind text not null check (kind in ('map', 'trip', 'period')),
   trip_id text,
+  period_start date,
+  period_end date,
   title text not null default '',
   snapshot jsonb not null,
   revoked boolean not null default false,
@@ -118,16 +122,23 @@ as $$ select 'ok'::text $$;
 revoke execute on function public.ping() from public;
 grant execute on function public.ping() to anon, authenticated;
 
--- 3. Private photo storage: photos/<user id>/<photo id>.webp
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('photos', 'photos', false, 5242880, array['image/webp', 'image/jpeg', 'image/png'])
-on conflict (id) do nothing;
+-- 3. Connections to each person's own photo storage (Google Photos, Google Drive, Dropbox, OneDrive, WebDAV).
+-- The long-lived login ("secret") is only readable by the storage-auth Edge Function (service role);
+-- the app can see which services are connected but never the secret.
+create table public.storage_connections (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  provider text not null check (provider in ('gphotos', 'gdrive', 'dropbox', 'onedrive', 'webdav')),
+  account_label text not null default '',
+  secret jsonb not null,
+  meta jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, provider)
+);
+alter table public.storage_connections enable row level security;
+create policy "storage_connections: read own" on public.storage_connections for select to authenticated using ((select auth.uid()) = user_id);
+revoke all on public.storage_connections from anon, authenticated;
+grant select (user_id, provider, account_label, meta, created_at, updated_at) on public.storage_connections to authenticated;
 
-create policy "photos: read own" on storage.objects for select to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy "photos: upload own" on storage.objects for insert to authenticated
-  with check (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy "photos: update own" on storage.objects for update to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy "photos: delete own" on storage.objects for delete to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+-- (Older app versions uploaded small photo copies to a private "photos" storage bucket. It is kept so those
+-- versions keep working, but the current app no longer uses it.)

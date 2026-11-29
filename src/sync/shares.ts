@@ -5,17 +5,31 @@ import { account, afterSyncHooks } from './account';
 import { featureStatesFor, rollups } from '../map/sync';
 import { marks, settings, spots, stays, trips } from '../state/store';
 import { nightCount } from '../domain/stayRules';
-import { todayISO } from '../domain/dates';
+import { formatRange, todayISO, type ISODate } from '../domain/dates';
+import { currentTimeline } from '../ui/timelineData';
+import { publicTimeline, summarize, type ShareTimelineItem } from '../domain/timeline';
 import { SITE_URL } from '../config/backend';
 import { isNative } from '../platform';
 import { overallStats } from '../share/imageStats';
 import { STATUS_BY_ID } from '../domain/status';
 import { LAYER_LABEL } from '../ui/places';
 
+export type { ShareTimelineItem };
+
+export type ShareKind = 'map' | 'trip' | 'period';
+
+export interface SharePeriod {
+  from: ISODate | null;
+  to: ISODate | null;
+  label?: string;
+}
+
 export interface ShareRow {
   id: string;
-  kind: 'map' | 'trip';
+  kind: ShareKind;
   trip_id: string | null;
+  period_start: ISODate | null;
+  period_end: ISODate | null;
   title: string;
   updated_at: string;
   revoked: boolean;
@@ -23,7 +37,7 @@ export interface ShareRow {
 
 export interface ShareSnapshot {
   v: 1;
-  kind: 'map' | 'trip';
+  kind: ShareKind;
   title: string;
   by: string;
   updatedAt: string;
@@ -41,6 +55,16 @@ export interface ShareSnapshot {
     plan: { day: number; title?: string; stops: { name: string; lat: number; lng: number }[] }[];
     timeline: { date: string; label: string; detail: string }[];
   };
+  /** "Where I was when", oldest first. Viewers can narrow it to any dates. */
+  timeline?: ShareTimelineItem[];
+  period?: { from: ISODate | null; to: ISODate | null; label: string };
+}
+
+export function periodLabel(p: SharePeriod): string {
+  if (p.label) return p.label;
+  if (!p.from && !p.to) return 'All time';
+  if (p.from && p.to) return formatRange(p.from, p.to === p.from ? undefined : p.to);
+  return p.from ? `Since ${formatRange(p.from)}` : `Until ${formatRange(p.to!)}`;
 }
 
 export const myShares = signal<ShareRow[]>([]);
@@ -58,7 +82,7 @@ function randomId(len = 18): string {
   return Array.from(bytes, (b) => chars[b % chars.length]).join('');
 }
 
-export async function buildSnapshot(kind: 'map' | 'trip', tripId?: string | null): Promise<ShareSnapshot> {
+export async function buildSnapshot(kind: ShareKind, tripId?: string | null, period?: SharePeriod & { title?: string }): Promise<ShareSnapshot> {
   const by = settings.value.displayName || 'A traveler';
   const today = todayISO();
   const publicSpots = spots.value.filter((s) => !s.secret);
@@ -107,6 +131,37 @@ export async function buildSnapshot(kind: 'map' | 'trip', tripId?: string | null
     };
   }
 
+  if (kind === 'period') {
+    const p = { from: period?.from ?? null, to: period?.to ?? null };
+    const label = periodLabel({ ...p, label: period?.label });
+    const all = currentTimeline(p.from, p.to);
+    const tl = { items: all.items.filter((i) => !i.secret) };
+    const sum = summarize(tl.items, p.from, p.to);
+    const timeline = publicTimeline(tl.items, settings.value.shareNotes);
+    const spotIds = new Set(tl.items.filter((i) => (i.kind === 'stay' || i.kind === 'spot') && i.spotId && !i.secret).map((i) => i.spotId!));
+    const placeKeys = new Set(tl.items.filter((i) => i.kind === 'visit' && i.placeKey).map((i) => i.placeKey!));
+    const states: ShareSnapshot['states'] = {};
+    for (const m of marks.value) {
+      if (!placeKeys.has(m.key)) continue;
+      const src = m.layer === 'country' ? 'countries' : m.layer === 'admin1' ? 'admin1' : m.layer === 'county' ? 'counties' : m.layer === 'city' ? 'cities' : 'parks';
+      (states[src] ??= []).push([m.placeId, STATUS_BY_ID[m.status].rank, 0]);
+      if (m.layer === 'park') (states['parks-poly'] ??= []).push([m.placeId, STATUS_BY_ID[m.status].rank, 0]);
+    }
+    const name = settings.value.displayName;
+    return {
+      v: 1,
+      kind,
+      title: period?.title || `${name ? `${name}'s travels` : 'My travels'} · ${label}`,
+      by,
+      updatedAt: new Date().toISOString(),
+      states,
+      spots: spotOut(publicSpots.filter((s) => spotIds.has(s.id))),
+      stats: [stat(sum.days, 'day', 'days'), stat(sum.nights, 'night camped', 'nights camped'), stat(sum.places, 'place', 'places')],
+      timeline,
+      period: { ...p, label },
+    };
+  }
+
   const fs = featureStatesFor(rollups.value, settings.value.implied);
   const states: ShareSnapshot['states'] = {};
   for (const [src, m] of Object.entries(fs)) states[src] = [...m.entries()].map(([id, st]) => [id, st.s, st.i]);
@@ -126,22 +181,27 @@ export async function buildSnapshot(kind: 'map' | 'trip', tripId?: string | null
       stat(s.parks.been, 'national park', 'national parks'),
       stat(s.nights, 'night camped', 'nights camped'),
     ],
+    timeline: publicTimeline(currentTimeline(null, null).items, settings.value.shareNotes),
   };
 }
 
 export async function loadMyShares(): Promise<ShareRow[]> {
   if (!account.value) return (myShares.value = []);
   const sb = await getClient();
-  const { data, error } = await sb.from('shares').select('id, kind, trip_id, title, updated_at, revoked').order('created_at', { ascending: false });
+  const { data, error } = await sb.from('shares').select('id, kind, trip_id, period_start, period_end, title, updated_at, revoked').order('created_at', { ascending: false });
   if (error) throw new Error(error.message);
   myShares.value = (data ?? []) as ShareRow[];
   return myShares.value;
 }
 
-export async function createShare(kind: 'map' | 'trip', tripId?: string | null): Promise<string> {
+export async function createShare(kind: ShareKind, tripId?: string | null, period?: SharePeriod): Promise<string> {
   if (!account.value) throw new Error('Sign in to create share links.');
-  const existing = myShares.value.find((s) => s.kind === kind && (kind === 'map' || s.trip_id === tripId) && !s.revoked);
-  const snapshot = await buildSnapshot(kind, tripId);
+  const pFrom = kind === 'period' ? period?.from ?? null : null;
+  const pTo = kind === 'period' ? period?.to ?? null : null;
+  const existing = myShares.value.find(
+    (s) => s.kind === kind && !s.revoked && (kind === 'map' || (kind === 'trip' && s.trip_id === tripId) || (kind === 'period' && s.period_start === pFrom && s.period_end === pTo)),
+  );
+  const snapshot = await buildSnapshot(kind, tripId, kind === 'period' ? { from: pFrom, to: pTo, label: period?.label } : undefined);
   const sb = await getClient();
   if (existing) {
     const { error } = await sb.from('shares').update({ snapshot, title: snapshot.title, updated_at: new Date().toISOString() }).eq('id', existing.id);
@@ -150,7 +210,7 @@ export async function createShare(kind: 'map' | 'trip', tripId?: string | null):
     return existing.id;
   }
   const id = randomId();
-  const { error } = await sb.from('shares').insert({ id, kind, trip_id: tripId ?? null, title: snapshot.title, snapshot });
+  const { error } = await sb.from('shares').insert({ id, kind, trip_id: kind === 'trip' ? tripId ?? null : null, period_start: pFrom, period_end: pTo, title: snapshot.title, snapshot });
   if (error) throw new Error(error.message);
   await loadMyShares();
   return id;
@@ -174,7 +234,7 @@ afterSyncHooks.push(() => {
       const sb = await getClient();
       for (const s of list.filter((x) => !x.revoked)) {
         if (s.kind === 'trip' && !trips.value.some((t) => t.id === s.trip_id)) continue;
-        const snapshot = await buildSnapshot(s.kind, s.trip_id);
+        const snapshot = await buildSnapshot(s.kind, s.trip_id, s.kind === 'period' ? { from: s.period_start, to: s.period_end, title: s.title } : undefined);
         await sb.from('shares').update({ snapshot, title: snapshot.title, updated_at: new Date().toISOString() }).eq('id', s.id);
       }
     } catch {

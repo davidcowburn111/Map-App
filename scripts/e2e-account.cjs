@@ -120,6 +120,92 @@ async function waitFor(page, fn, test, timeout, arg) {
     await viewer.waitForTimeout(3000);
     await viewer.screenshot({ path: `${OUT}/21-share-viewer.png` });
 
+    // Timeline in a map link: anyone can pick dates, and the list + route follow.
+    await phone.page.evaluate(async () => {
+      const db = window.__app.db;
+      const t = Date.now();
+      await db.spots.put({ id: 'e2e-tl-a', lat: 37.06, lng: -111.36, name: 'Alstrom Point', autoLabel: 'near Big Water', geo: { countryId: 'USA', admin1Id: 'USA-3526' }, kind: 'dispersed', status: 'stayed', landManager: 'BLM', access: '4x4', signal: [], water: false, shade: 0, level: 2, tags: [], notes: '', photoIds: [], createdAt: t, updatedAt: t });
+      await db.spots.put({ id: 'e2e-tl-secret', lat: 38.2, lng: -110.7, name: 'My secret spot', autoLabel: 'near Hanksville', geo: {}, kind: 'dispersed', status: 'stayed', landManager: 'BLM', access: '4x4', signal: [], water: false, shade: 0, level: 2, tags: [], notes: '', photoIds: [], secret: true, createdAt: t, updatedAt: t });
+      await db.stays.put({ id: 'e2e-st-a', spotId: 'e2e-tl-a', arrive: '2025-09-10', depart: '2025-09-13', createdAt: t, updatedAt: t });
+      await db.stays.put({ id: 'e2e-st-s', spotId: 'e2e-tl-secret', arrive: '2025-09-13', depart: '2025-09-14', createdAt: t, updatedAt: t });
+      const m = await db.marks.get('admin1:USA-3526');
+      await db.marks.put({ ...m, visits: [{ date: '2026-05-02', end: '2026-05-06' }], updatedAt: t });
+      await db.entries.put({ id: 'e2e-note', start: '2025-09-11', text: 'Lake Powell glowing at dusk', spotId: 'e2e-tl-a', createdAt: t, updatedAt: t });
+    });
+    await phone.page.click('[data-testid=tab-more]');
+    await phone.page.locator('[data-testid=share-notes]').uncheck({ force: true });
+    await phone.page.click('[data-testid=sync-now]');
+    await waitFor(phone.page, () => document.querySelector('[data-testid=sync-status]')?.textContent ?? '', (t) => /Synced/.test(t), 20000);
+    await phone.page.click('[data-testid=tab-stats]');
+    await phone.page.click('[data-testid=share-link-map]');
+    await sleep(1500);
+    await viewer.reload();
+    await viewer.waitForSelector('[data-testid=viewer-timeline]', { timeout: 30000 });
+    const allItems = await viewer.locator('[data-testid=viewer-item]').count();
+    const vtl = await viewer.locator('[data-testid=viewer-timeline]').textContent();
+    ok(allItems >= 2 && /Alstrom Point/.test(vtl) && /Utah/.test(vtl), `map link includes the timeline (${allItems} items)`);
+    ok(!/secret/i.test(vtl) && !/Lake Powell/.test(vtl), 'secret spots and notes stay out of shared timelines');
+    await viewer.locator('[data-testid=viewer-timeline] .chip', { hasText: '2025' }).click();
+    await sleep(800);
+    const y2025 = await viewer.locator('[data-testid=viewer-item]').allTextContents();
+    ok(y2025.length === 1 && /Alstrom/.test(y2025[0]), `viewer picks a year: 2025 → ${y2025.length} item`);
+    await viewer.click('[data-testid=viewer-custom]');
+    await viewer.fill('[data-testid=viewer-from]', '2026-05-01');
+    await viewer.fill('[data-testid=viewer-to]', '2026-05-03');
+    await viewer.click('[data-testid=viewer-apply]');
+    await sleep(800);
+    const custom = await viewer.locator('[data-testid=viewer-item]').allTextContents();
+    ok(custom.length === 1 && /Utah/.test(custom[0]), 'viewer picks any dates (May 1–3, 2026 → the Utah visit)');
+    await viewer.screenshot({ path: `${OUT}/24-viewer-timeline.png` });
+
+    // A link for just one period (with notes allowed).
+    await phone.page.click('[data-testid=tab-more]');
+    await phone.page.locator('[data-testid=share-notes]').check({ force: true });
+    await phone.page.click('[data-testid=tab-timeline]');
+    await phone.page.locator('.period-chips .chip', { hasText: '2025' }).click();
+    await phone.page.evaluate(() => navigator.clipboard.writeText(''));
+    await phone.page.click('[data-testid=share-link-period]');
+    const plink = await waitFor(phone.page, () => navigator.clipboard.readText().catch(() => ''), (t) => /share=/.test(t), 20000);
+    const pid = /share=([A-Za-z0-9]+)/.exec(plink)?.[1];
+    ok(pid && pid !== id, 'timeline link for 2025 created');
+    const pv = await viewerCtx.newPage();
+    await pv.goto(`${BASE}?share=${pid}`);
+    await pv.waitForSelector('[data-testid=viewer-timeline]', { timeout: 30000 });
+    const pText = await pv.locator('[data-testid=share-viewer]').textContent();
+    ok(/2025/.test(pText) && /Alstrom Point/.test(pText) && /Lake Powell glowing/.test(pText) && !/Utah/.test(pText), 'period link shows only 2025, with notes when allowed');
+    const route = await waitFor(pv, () => {
+      const s = window.__viewer && window.__viewer.map.getSource('timeline');
+      return s && s.getData ? s.getData().then((d) => d.features.length) : 0;
+    }, (n) => n >= 1, 15000);
+    ok(route >= 1, `period link draws its route (${route} features)`);
+    await pv.waitForTimeout(2000);
+    await pv.screenshot({ path: `${OUT}/25-period-link.png` });
+
+    // Own-storage connections: secrets never reach the browser.
+    const storage = await phone.page.evaluate(async () => {
+      const token = JSON.parse(localStorage.getItem('roamlog-auth')).access_token;
+      const base = 'https://mnyyixprcboanzqaltgn.supabase.co/functions/v1/storage-auth';
+      const apikey = 'sb_publishable_RBRunuBiYJmzWHufaoFcBg_e9HOfMt2';
+      const h = { apikey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const post = async (route, body, auth = true) => {
+        const r = await fetch(`${base}${route}`, { method: 'POST', headers: auth ? h : { apikey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        return { status: r.status, body: await r.json().catch(() => ({})) };
+      };
+      const providers = await (await fetch(`${base}/providers`, { headers: { apikey } })).json();
+      const anon = await post('/begin', { provider: 'dropbox', returnUrl: location.origin + '/Map-App/' }, false);
+      const badReturn = await post('/begin', { provider: 'dropbox', returnUrl: 'https://evil.example/' });
+      const notConnected = await post('/token', { provider: 'onedrive' });
+      const httpOnly = await post('/webdav', { url: 'http://example.com/dav', username: 'a', password: 'b' });
+      const privateAddr = await post('/webdav', { url: 'https://192.168.1.10/remote.php/dav', username: 'a', password: 'b' });
+      return { providers, anon, badReturn, notConnected, httpOnly, privateAddr };
+    });
+    ok(storage.providers.providers.includes('webdav'), `storage function lists providers (${storage.providers.providers.join(', ')})`);
+    ok(storage.anon.status === 401, 'connecting storage needs a signed-in account');
+    ok(storage.badReturn.status === 400 && /return address/.test(storage.badReturn.body.error), `storage sign-in refuses unknown return addresses (${storage.badReturn.body.error})`);
+    ok(storage.notConnected.status === 404, 'no token for a service that is not connected');
+    ok(storage.httpOnly.status === 400 && /https/.test(storage.httpOnly.body.error), 'WebDAV must use https');
+    ok(storage.privateAddr.status === 400 && /public/.test(storage.privateAddr.body.error), 'WebDAV refuses private network addresses');
+
     // Sign out on the laptop and remove its local copy.
     await laptop.page.click('[data-testid=tab-more]');
     await laptop.page.getByRole('button', { name: 'Sign out' }).click();

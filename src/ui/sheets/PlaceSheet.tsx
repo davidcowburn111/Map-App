@@ -5,11 +5,13 @@ import { Icon } from '../components/Icon';
 import { STATUSES, type Status } from '../../domain/status';
 import { marks, trips } from '../../state/store';
 import { dataVersion, mapRef, sheet } from '../../state/ui';
-import { addVisit, markKey, removeVisit, setMarkNotes, setMarkStatus } from '../../db/repo';
+import { addVisitRange, markKey, removeVisit, setMarkNotes, setMarkStatus } from '../../db/repo';
+import { MediaGallery } from '../media/MediaGallery';
+import { JournalCard } from '../journal/Journal';
 import type { LayerId } from '../../db/types';
 import { placeInfo } from '../places';
 import { rollups, manifest } from '../../map/sync';
-import { formatDate, todayISO } from '../../domain/dates';
+import { formatRange, todayISO } from '../../domain/dates';
 import { index } from '../../data/loader';
 import { requestPersistence } from '../../state/store';
 
@@ -20,6 +22,7 @@ export function PlaceSheet({ layer, id, name }: { layer: LayerId; id: string; na
   const info = placeInfo(layer, id, name);
   const roll = rollups.value.get(key);
   const [date, setDate] = useState(todayISO());
+  const [endDate, setEndDate] = useState('');
 
   const set = async (s: Status) => {
     await setMarkStatus(layer, id, info.name, mark?.status === s ? null : s);
@@ -64,7 +67,7 @@ export function PlaceSheet({ layer, id, name }: { layer: LayerId; id: string; na
               {mark.visits.map((v, i) => (
                 <li class="row-between">
                   <span>
-                    <Icon name="calendar" size={16} /> {formatDate(v.date)}
+                    <Icon name="calendar" size={16} /> {formatRange(v.date, v.end)}
                     {v.tripId && <span class="tag">{trips.value.find((t) => t.id === v.tripId)?.name ?? 'Trip'}</span>}
                   </span>
                   <button class="icon-btn small" aria-label="Remove date" onClick={() => removeVisit(key, i)}>
@@ -73,17 +76,34 @@ export function PlaceSheet({ layer, id, name }: { layer: LayerId; id: string; na
                 </li>
               ))}
             </ul>
-            <div class="row gap">
-              <input type="date" value={date} max={todayISO()} onInput={(e) => setDate((e.currentTarget as HTMLInputElement).value)} />
-              <button class="btn" onClick={() => date && addVisit(key, date)}>
-                Add date
+            <div class="row gap wrap">
+              <label class="mini">
+                From
+                <input type="date" value={date} onInput={(e) => setDate((e.currentTarget as HTMLInputElement).value)} data-testid="visit-from" />
+              </label>
+              <label class="mini">
+                To (optional)
+                <input type="date" value={endDate} min={date} onInput={(e) => setEndDate((e.currentTarget as HTMLInputElement).value)} data-testid="visit-to" />
+              </label>
+              <button
+                class="btn"
+                onClick={async () => {
+                  if (!date) return;
+                  await addVisitRange(key, date, endDate || undefined);
+                  setEndDate('');
+                }}
+                data-testid="add-visit"
+              >
+                Add dates
               </button>
             </div>
           </section>
           <section class="card">
-            <h3>Notes</h3>
-            <textarea rows={3} placeholder="What did you do here?" value={mark.notes} onBlur={(e) => setMarkNotes(key, (e.currentTarget as HTMLTextAreaElement).value)} />
+            <h3>About this place</h3>
+            <textarea rows={2} placeholder="General notes (for notes tied to a date, use the journal below)" value={mark.notes} onBlur={(e) => setMarkNotes(key, (e.currentTarget as HTMLTextAreaElement).value)} />
           </section>
+          <MediaGallery target={{ placeKey: key }} ranges={mark.visits.map((v) => ({ from: v.date, to: v.end ?? v.date }))} />
+          <JournalCard target={{ placeKey: key }} defaultRange={mark.visits.length ? { from: mark.visits[mark.visits.length - 1].date, to: mark.visits[mark.visits.length - 1].end ?? mark.visits[mark.visits.length - 1].date } : undefined} />
         </>
       )}
       {info.lng != null && info.lat != null && (

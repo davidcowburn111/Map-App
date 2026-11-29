@@ -7,7 +7,10 @@ import type { Units } from '../domain/geo';
 export type LayerId = 'country' | 'admin1' | 'county' | 'city' | 'park';
 
 export interface Visit {
+  /** First day you were there. */
   date: ISODate;
+  /** Last day (inclusive) for multi-day visits. */
+  end?: ISODate;
   tripId?: string;
   note?: string;
 }
@@ -117,16 +120,72 @@ export interface Trip {
   updatedAt: number;
 }
 
+export type ProviderId = 'gphotos' | 'gdrive' | 'dropbox' | 'onedrive' | 'webdav';
+export type LocalStore = 'device' | 'gallery' | 'folder';
+
+/** Where the shared copy of a photo/video lives in the person's own cloud storage. */
+export interface MediaRef {
+  provider: ProviderId;
+  /** File / media item id (Google Drive, Google Photos, OneDrive). */
+  id?: string;
+  /** File path (Dropbox, WebDAV). */
+  path?: string;
+  /** Our small thumbnail next to it (not needed for Google Photos). */
+  thumbId?: string;
+  thumbPath?: string;
+}
+
+/** A photo or video. Files live on the device and/or in the person's own cloud — never in Supabase. */
 export interface Photo {
   id: string;
-  spotId: string;
-  /** Missing until downloaded when the photo was synced from another device. */
-  blob?: Blob;
-  thumb?: Blob;
+  /** What it belongs to: a camp spot, a place (`${layer}:${id}`), and/or a journal note. */
+  spotId?: string;
+  placeKey?: string;
+  entryId?: string;
+  kind?: 'photo' | 'video';
+  mime?: string;
+  size?: number;
   w: number;
   h: number;
-  /** True when the image files live in the cloud and have not been uploaded/downloaded yet. */
+  durationSec?: number;
+  caption?: string;
+  /** When it was taken (camera EXIF / video metadata, else file date), ms since 1970. */
+  takenAt?: number;
+  lat?: number;
+  lng?: number;
+  /** Tiny inline preview (~1–2 KB) so other devices show something before the thumbnail loads. */
+  preview?: string;
+  /** Shared copy in the person's cloud storage (synced). */
+  store?: MediaRef;
+  /** Which device has the original and where (synced, for "on David's phone"). */
+  origin?: { deviceId: string; deviceName: string; where: LocalStore };
+  // ---- device-only (never synced) ----
+  /** The untouched original file kept inside the app. */
+  original?: Blob;
+  /** Legacy high-quality copy from v1.1 (treated like an original). */
+  blob?: Blob;
+  thumb?: Blob;
+  /** Android gallery item id when the original stays in the phone's gallery. */
+  galleryId?: string;
+  /** File name inside the chosen computer folder. */
+  folderFile?: string;
+  /** Needs uploading to the chosen cloud storage from this device. */
   pendingUpload?: boolean;
+  uploadError?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A note tied to when you were somewhere: a day or a date range, optionally a time. */
+export interface Entry {
+  id: string;
+  start: ISODate;
+  end?: ISODate | null;
+  time?: string; // 'HH:MM'
+  text: string;
+  spotId?: string;
+  placeKey?: string;
+  tripId?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -214,4 +273,12 @@ export interface Settings {
   displayName: string;
   /** Leave secret spots out of GPX/KML exports. */
   exportSkipSecret: boolean;
+  /** Cloud storage new photos/videos are uploaded to (account-wide). */
+  mediaCloud: ProviderId | null;
+  /** Where originals are kept on this device. */
+  mediaLocal: LocalStore;
+  /** Keep originals on this device after they are uploaded to the cloud. */
+  keepLocalCopies: boolean;
+  /** Include the text of your notes in shared timeline links. */
+  shareNotes: boolean;
 }

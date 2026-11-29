@@ -1,7 +1,8 @@
 /**
- * Two-way sync between this device's IndexedDB and your account. Last write wins per record,
- * deletions travel as tombstones, photos go to private storage. The backend is an interface so
- * the engine can be tested without a server.
+ * Two-way sync between this device's IndexedDB and your account. Last write wins per record and
+ * deletions travel as tombstones. Photo/video files are not synced here: they stay on the device or go
+ * to the person's own cloud storage (src/media). The backend is an interface so the engine can be
+ * tested without a server.
  */
 import { keyField, SYNC_TABLES, SYNCED_SETTINGS, type AppDB, type SyncTable } from '../db/db';
 import type { Photo, Settings } from '../db/types';
@@ -21,9 +22,6 @@ export interface SyncBackend {
   /** Rows changed after the cursor (keyset: time, table, id), oldest first. */
   pull(since: string | null, afterTbl: string, afterId: string, limit: number): Promise<RemoteRow[]>;
   push(rows: PushRow[]): Promise<void>;
-  uploadPhoto(path: string, blob: Blob): Promise<void>;
-  downloadPhoto(path: string): Promise<Blob>;
-  removePhotos(paths: string[]): Promise<void>;
 }
 
 interface SyncState {
@@ -41,10 +39,10 @@ export interface SyncResult {
 const PAGE = 1000;
 const OVERLAP_MS = 2 * 60 * 1000;
 
-export const photoPath = (userId: string, photoId: string, kind: 'blob' | 'thumb') => `${userId}/${photoId}${kind === 'thumb' ? '.thumb' : ''}.webp`;
 
+/** Only the details of a photo sync; files stay on the device or go to the person's own cloud storage. */
 function stripPhoto(p: Photo): Record<string, unknown> {
-  const { blob: _b, thumb: _t, pendingUpload: _p, ...rest } = p;
+  const { blob: _b, thumb: _t, original: _o, pendingUpload: _p, galleryId: _g, folderFile: _f, uploadError: _e, ...rest } = p;
   return rest;
 }
 
@@ -65,18 +63,8 @@ export async function pendingChanges(db: AppDB, userId: string): Promise<number>
 
 export async function syncOnce(db: AppDB, backend: SyncBackend): Promise<SyncResult> {
   const st = await getState(db, backend.userId);
-  const uid = backend.userId;
-
   // ---------- push ----------
   const pushStart = Date.now();
-  // Upload new photos first so other devices can fetch them as soon as they see the record.
-  const pendingPhotos = (await db.photos.toArray()).filter((p) => p.pendingUpload && p.blob);
-  for (const p of pendingPhotos) {
-    await backend.uploadPhoto(photoPath(uid, p.id, 'blob'), p.blob!);
-    if (p.thumb) await backend.uploadPhoto(photoPath(uid, p.id, 'thumb'), p.thumb);
-    await db.photos.update(p.id, { pendingUpload: false });
-  }
-
   const rows: PushRow[] = [];
   for (const t of SYNC_TABLES) {
     const changed = await db.table(t).where('updatedAt').above(st.lastPushAt).toArray();
@@ -86,11 +74,7 @@ export async function syncOnce(db: AppDB, backend: SyncBackend): Promise<SyncRes
     }
   }
   const tombs = await db.tombstones.where('deletedAt').above(st.lastPushAt).toArray();
-  const photoTombs: string[] = [];
-  for (const tb of tombs) {
-    rows.push({ tbl: tb.table, id: tb.id, data: null, deleted: true, client_updated_at: tb.deletedAt });
-    if (tb.table === 'photos') photoTombs.push(photoPath(uid, tb.id, 'blob'), photoPath(uid, tb.id, 'thumb'));
-  }
+  for (const tb of tombs) rows.push({ tbl: tb.table, id: tb.id, data: null, deleted: true, client_updated_at: tb.deletedAt });
   const settingsAt = ((await db.kv.get('settingsUpdatedAt'))?.value as number | undefined) ?? 0;
   if (settingsAt > st.lastPushAt) {
     const s = ((await db.kv.get('settings'))?.value ?? {}) as Partial<Settings>;
@@ -99,7 +83,6 @@ export async function syncOnce(db: AppDB, backend: SyncBackend): Promise<SyncRes
     rows.push({ tbl: 'settings', id: 'me', data, deleted: false, client_updated_at: settingsAt });
   }
   for (let i = 0; i < rows.length; i += 400) await backend.push(rows.slice(i, i + 400));
-  if (photoTombs.length) await backend.removePhotos(photoTombs).catch(() => undefined);
   st.lastPushAt = pushStart;
   await db.kv.put({ key: 'syncState', value: st });
 
@@ -155,9 +138,9 @@ export async function applyRemote(db: AppDB, r: RemoteRow): Promise<boolean> {
   const data = { ...(r.data ?? {}), updatedAt: r.client_updated_at } as Record<string, unknown>;
   if (r.tbl === 'photos') {
     // Keep image files we already have; fetch the rest on demand.
-    if (local?.blob) data.blob = local.blob;
-    if (local?.thumb) data.thumb = local.thumb;
-    data.pendingUpload = false;
+    // Keep this device's own files and links; only the shared details came from the server.
+    for (const k of ['blob', 'thumb', 'original', 'galleryId', 'folderFile', 'pendingUpload', 'uploadError'])
+      if (local?.[k] !== undefined) data[k] = local[k];
   }
   await table.put(data);
   if (tomb) await db.tombstones.delete(tomb.key);

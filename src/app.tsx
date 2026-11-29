@@ -10,6 +10,7 @@ import { SaveAreaSheet } from './ui/sheets/SaveAreaSheet';
 import { TripsScreen } from './ui/screens/TripsScreen';
 import { StatsScreen } from './ui/screens/StatsScreen';
 import { MoreScreen } from './ui/screens/MoreScreen';
+import { TimelineScreen } from './ui/screens/TimelineScreen';
 import { Icon } from './ui/components/Icon';
 import { settings, marks, spots } from './state/store';
 import { ShareImageModal } from './ui/ShareImageModal';
@@ -18,6 +19,7 @@ import { shareImageReq, isWide } from './state/ui';
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'map', label: 'Map', icon: 'map' },
+  { id: 'timeline', label: 'Timeline', icon: 'calendar' },
   { id: 'trips', label: 'Trips', icon: 'route' },
   { id: 'stats', label: 'Stats', icon: 'chart' },
   { id: 'more', label: 'More', icon: 'more' },
@@ -54,6 +56,7 @@ export function App() {
     <div class="app">
       <main class={`stage tab-${tab.value}`}>
         <MapView />
+        {tab.value === 'timeline' && <TimelineScreen />}
         {tab.value === 'trips' && <TripsScreen />}
         {tab.value === 'stats' && <StatsScreen />}
         {tab.value === 'more' && <MoreScreen />}

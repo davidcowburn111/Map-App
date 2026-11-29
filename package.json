@@ -1,7 +1,7 @@
 {
   "name": "map-app",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Offline-first travel map: fill in countries, states, counties, cities and parks, and log camp spots (including ones with no name).",
   "type": "module",
   "scripts": {

@@ -7,13 +7,22 @@ import { shareOrSaveFile } from '../platform';
 import { Segmented, Toggle } from './components/common';
 import { Icon } from './components/Icon';
 import { safeFileName } from '../data/gpx';
+import { currentTimeline } from './timelineData';
+import { summarize } from '../domain/timeline';
+import { db } from '../db/db';
+import { thumbUrl } from '../media/library';
+import { formatRange } from '../domain/dates';
+import { timelinePeriod } from '../state/ui';
 
 export function ShareImageModal() {
   const req = shareImageReq.value;
   const trip = req?.tripId ? trips.value.find((t) => t.id === req.tripId) : undefined;
   const [extent, setExtent] = useState<ImageExtent>(req?.extent ?? 'world');
-  const [title, setTitle] = useState(trip ? trip.name : settings.value.displayName ? `${settings.value.displayName}'s travels` : 'My travel map');
+  const [title, setTitle] = useState(
+    trip ? trip.name : req?.extent === 'timeline' ? (timelinePeriod.value.label === 'All time' ? 'Where I’ve been' : timelinePeriod.value.label) : settings.value.displayName ? `${settings.value.displayName}'s travels` : 'My travel map',
+  );
   const [showSpots, setShowSpots] = useState(!!trip);
+  const [withPhotos, setWithPhotos] = useState(true);
   const [img, setImg] = useState<{ url: string; blob: Blob } | null>(null);
   const [busy, setBusy] = useState(false);
   const [bounds] = useState(() => mapRef.current?.getBounds());
@@ -24,17 +33,42 @@ export function ShareImageModal() {
     setBusy(true);
     const t = setTimeout(async () => {
       try {
-        const text = await imageText(extent, req.tripId);
-        const tripBounds = extent === 'trip' ? tripBBox(req.tripId) : undefined;
-        const blob = await renderShareImage({
-          extent,
-          bounds: extent === 'view' ? bounds : tripBounds,
-          title,
-          subtitle: text.subtitle,
-          stats: text.stats,
-          showSpots,
-          tripId: extent === 'trip' ? req.tripId : undefined,
-        });
+        let blob: Blob;
+        if (extent === 'timeline') {
+          // Secret spots are left out of everything in the image, totals included.
+          const items = currentTimeline(req.from ?? null, req.to ?? null).items.filter((it) => !it.secret);
+          const tl = { items, ...summarize(items, req.from ?? null, req.to ?? null) };
+          const ids = tl.items.flatMap((it) => it.photoIds);
+          const rows = withPhotos ? (await db.photos.bulkGet(ids.slice(0, 40))).filter((p): p is NonNullable<typeof p> => !!p && p.kind !== 'video') : [];
+          const photos: string[] = [];
+          for (const p of rows) {
+            if (photos.length >= 4) break;
+            const u = await thumbUrl(p);
+            if (u) photos.push(u);
+          }
+          const span = tl.first ? formatRange(req.from ?? tl.first, req.to ?? tl.last ?? undefined) : '';
+          const n = (v: number, a: string, b: string) => ({ label: v === 1 ? a : b, value: v.toLocaleString() });
+          blob = await renderShareImage({
+            extent,
+            title,
+            subtitle: span,
+            stats: [n(tl.days, 'day', 'days'), n(tl.nights, 'night camped', 'nights camped'), n(tl.places, 'place', 'places')],
+            showSpots: false,
+            timeline: { items: tl.items, photos },
+          });
+        } else {
+          const text = await imageText(extent, req.tripId);
+          const tripBounds = extent === 'trip' ? tripBBox(req.tripId) : undefined;
+          blob = await renderShareImage({
+            extent,
+            bounds: extent === 'view' ? bounds : tripBounds,
+            title,
+            subtitle: text.subtitle,
+            stats: text.stats,
+            showSpots,
+            tripId: extent === 'trip' ? req.tripId : undefined,
+          });
+        }
         if (!alive) return;
         setImg((old) => {
           if (old) URL.revokeObjectURL(old.url);
@@ -49,7 +83,7 @@ export function ShareImageModal() {
       alive = false;
       clearTimeout(t);
     };
-  }, [req, extent, title, showSpots]);
+  }, [req, extent, title, showSpots, withPhotos]);
 
   if (!req) return null;
   const close = () => {
@@ -66,6 +100,7 @@ export function ShareImageModal() {
   };
 
   const options: { value: ImageExtent; label: string }[] = [
+    ...(req.extent === 'timeline' ? [{ value: 'timeline' as ImageExtent, label: 'Timeline' }] : []),
     ...(req.tripId ? [{ value: 'trip' as ImageExtent, label: 'Trip' }] : []),
     { value: 'world', label: 'World' },
     { value: 'usa', label: 'USA' },
@@ -73,7 +108,7 @@ export function ShareImageModal() {
   ];
 
   return (
-    <div class="modal" role="dialog" aria-label="Share image" data-testid="share-image">
+    <div class={`modal ${extent === 'timeline' ? 'tall' : ''}`} role="dialog" aria-label="Share image" data-testid="share-image">
       <div class="modal-card">
         <div class="row-between">
           <h2>Share image</h2>
@@ -90,7 +125,11 @@ export function ShareImageModal() {
           <span class="field-label">Title</span>
           <input value={title} maxLength={32} onChange={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} />
         </label>
-        <Toggle checked={showSpots} onChange={setShowSpots} label="Show camp spots" hint="Secret spots are always left out." />
+        {extent === 'timeline' ? (
+          <Toggle checked={withPhotos} onChange={setWithPhotos} label="Include photos" hint="Up to 4 photos from this period. Secret spots are always left out." />
+        ) : (
+          <Toggle checked={showSpots} onChange={setShowSpots} label="Show camp spots" hint="Secret spots are always left out." />
+        )}
         <button class="btn primary block" disabled={!img || busy} onClick={share} data-testid="share-image-go">
           <Icon name="share" size={18} /> Share or save
         </button>

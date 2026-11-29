@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
 import { Stars } from '../components/common';
@@ -6,8 +6,8 @@ import { StayCard, useStayEval } from '../components/StayCard';
 import { settings, spots, stays, trips } from '../../state/store';
 import { mapRef, sheet, showToast } from '../../state/ui';
 import { addStay, checkIn, checkOut, deleteSpot, deleteStay } from '../../db/repo';
-import { db } from '../../db/db';
-import { addPhotos, deletePhoto, photoBlob } from '../photos';
+import { MediaGallery } from '../media/MediaGallery';
+import { JournalCard } from '../journal/Journal';
 import { ACCESS_LABEL, KIND_LABEL, LAND_LABEL, LEVEL, SHADE, SPOT_STATUS_LABEL } from '../labels';
 import { formatCoords } from '../../domain/geo';
 import { addDays, formatDate, formatRange, todayISO } from '../../domain/dates';
@@ -118,7 +118,14 @@ export function SpotSheet({ id }: { id: string }) {
       <WeatherCard lat={spot.lat} lng={spot.lng} />
       <SunCard lat={spot.lat} lng={spot.lng} />
 
-      <Photos spotId={id} photoIds={spot.photoIds} />
+      <MediaGallery
+        target={{ spotId: id }}
+        ranges={[
+          ...spotStays.map((st) => ({ from: st.arrive, to: st.depart ?? todayISO(), label: st.depart ? formatRange(st.arrive, st.depart) : `Since ${formatDate(st.arrive)}` })),
+          { from: todayISO(new Date(spot.createdAt)), to: todayISO(new Date(spot.createdAt)), label: `Day you added it (${formatDate(todayISO(new Date(spot.createdAt)))})` },
+        ]}
+      />
+      <JournalCard target={{ spotId: id }} defaultRange={spotStays[0] ? { from: spotStays[0].arrive, to: spotStays[0].depart ? addDays(spotStays[0].depart, -1) : todayISO() } : undefined} />
 
       <section class="card">
         <dl class="facts">
@@ -232,99 +239,5 @@ export function SpotSheet({ id }: { id: string }) {
         </button>
       </div>
     </BottomSheet>
-  );
-}
-
-function Photos({ spotId, photoIds }: { spotId: string; photoIds: string[] }) {
-  const [urls, setUrls] = useState<{ id: string; thumb: string }[]>([]);
-  const [open, setOpen] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const made: string[] = [];
-    void db.photos.where('spotId').equals(spotId).toArray().then(async (ps) => {
-      const list: { id: string; thumb: string }[] = [];
-      for (const p of ps) {
-        const b = await photoBlob(p, 'thumb');
-        if (!alive) return;
-        if (!b) continue;
-        const u = URL.createObjectURL(b);
-        made.push(u);
-        list.push({ id: p.id, thumb: u });
-      }
-      if (alive) setUrls(list);
-    });
-    return () => {
-      alive = false;
-      made.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, [spotId, photoIds.join(',')]);
-
-  const [full, setFull] = useState<string | null>(null);
-  useEffect(() => {
-    if (!open) return setFull(null);
-    let u = '';
-    void db.photos.get(open).then(async (p) => {
-      const b = p ? await photoBlob(p, 'blob') : undefined;
-      if (b) setFull((u = URL.createObjectURL(b)));
-    });
-    return () => u && URL.revokeObjectURL(u);
-  }, [open]);
-
-  return (
-    <section class="card">
-      <div class="row-between">
-        <h3>Photos</h3>
-        <label class="btn small">
-          <Icon name="camera" size={16} /> {busy ? 'Saving…' : 'Add'}
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={async (e) => {
-              const files = (e.currentTarget as HTMLInputElement).files;
-              if (!files?.length) return;
-              setBusy(true);
-              try {
-                await addPhotos(spotId, files);
-              } catch (err) {
-                showToast(`Couldn't add photo: ${(err as Error).message}`);
-              }
-              setBusy(false);
-            }}
-          />
-        </label>
-      </div>
-      {urls.length === 0 ? (
-        <p class="muted small">Photos are stored on this phone, shrunk to about 250 KB each.</p>
-      ) : (
-        <div class="photo-strip">
-          {urls.map((u) => (
-            <button class="thumb" onClick={() => setOpen(u.id)}>
-              <img src={u.thumb} alt="" loading="lazy" />
-            </button>
-          ))}
-        </div>
-      )}
-      {open && (
-        <div class="lightbox" onClick={() => setOpen(null)}>
-          {full && <img src={full} alt="" />}
-          <button
-            class="btn danger"
-            onClick={async (e) => {
-              e.stopPropagation();
-              if (confirm('Delete photo?')) {
-                await deletePhoto(spotId, open);
-                setOpen(null);
-              }
-            }}
-          >
-            <Icon name="trash" size={16} /> Delete
-          </button>
-        </div>
-      )}
-    </section>
   );
 }

@@ -17,12 +17,14 @@ import { AccountCard } from '../account/AccountCard';
 import { ManageSharesCard } from '../account/ShareLinks';
 import { TemplatesCard } from '../trips/Checklists';
 import { GetTheAppCard } from '../GetTheApp';
+import { MediaStorageCard } from '../media/StorageSettings';
 
 export function MoreScreen() {
   return (
     <div class="screen" data-testid="more-screen">
       <h1>More</h1>
       <AccountCard />
+      <MediaStorageCard />
       <GetTheAppCard />
       <InstallCard />
       <ManageSharesCard />

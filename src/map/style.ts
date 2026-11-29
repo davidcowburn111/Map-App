@@ -131,6 +131,14 @@ export function buildStyle(glyphsUrl: string): StyleSpecification {
       paint: { 'line-color': ['coalesce', ['get', 'color'], '#3a6ea5'], 'line-width': 3, 'line-dasharray': [1.5, 1.2], 'line-opacity': 0.9 },
     },
     {
+      id: 'timeline-line',
+      type: 'line',
+      source: 'timeline',
+      filter: ['==', ['geometry-type'], 'LineString'],
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#0f766e', 'line-width': 3, 'line-dasharray': [2, 1], 'line-opacity': 0.9 },
+    },
+    {
       id: 'route-line',
       type: 'line',
       source: 'route',
@@ -267,6 +275,21 @@ export function buildStyle(glyphsUrl: string): StyleSpecification {
       layout: { 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true },
       paint: { 'text-color': '#ffffff' },
     },
+    {
+      id: 'timeline-stop',
+      type: 'circle',
+      source: 'timeline',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-radius': 10, 'circle-color': '#0f766e', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 },
+    },
+    {
+      id: 'timeline-num',
+      type: 'symbol',
+      source: 'timeline',
+      filter: ['==', ['geometry-type'], 'Point'],
+      layout: { 'text-field': ['get', 'n'], 'text-font': FONT, 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true },
+      paint: { 'text-color': '#ffffff' },
+    },
     // Camp spots
     {
       id: 'spot-circle',
@@ -314,6 +337,7 @@ export function buildStyle(glyphsUrl: string): StyleSpecification {
       spots: geo(undefined, { maxzoom: 14 }),
       route: geo(),
       plan: geo(),
+      timeline: geo(),
       areas: geo(),
     },
     layers,

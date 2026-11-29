@@ -1,5 +1,5 @@
 ext {
-    appVersion = '1.1.0'
+    appVersion = '1.2.0'
     minSdkVersion = 24
     compileSdkVersion = 36
     targetSdkVersion = 36

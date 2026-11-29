@@ -3,7 +3,7 @@ import type { LayerId, Mark } from '../db/types';
 import type { Status } from '../domain/status';
 import type { MapController } from '../map/controller';
 
-export type Tab = 'map' | 'trips' | 'stats' | 'more';
+export type Tab = 'map' | 'timeline' | 'trips' | 'stats' | 'more';
 
 export type Sheet =
   | { type: 'place'; layer: LayerId; id: string; name: string }
@@ -53,7 +53,11 @@ export function showToast(msg: string, action?: Toast['action'], ms = 4000) {
 export const mapRef: { current: MapController | null } = { current: null };
 
 /** Open the "share image" screen. */
-export const shareImageReq = signal<{ extent: 'world' | 'usa' | 'view' | 'trip'; tripId?: string } | null>(null);
+export const shareImageReq = signal<{ extent: 'world' | 'usa' | 'view' | 'trip' | 'timeline'; tripId?: string; from?: string | null; to?: string | null } | null>(null);
+
+/** Period shown in the Timeline tab (and drawn on the map when "Show on map" is used). */
+export const timelinePeriod = signal<{ from: string | null; to: string | null; label: string }>({ from: null, to: null, label: 'All time' });
+export const timelineOnMap = signal(false);
 
 /** Remember what a mark looked like before a paint tap, for undo. */
 export const lastPaint = signal<{ key: string; prev: Mark | null } | null>(null);

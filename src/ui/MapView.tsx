@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { MapController, type TapResult } from '../map/controller';
 import { startMapSync } from '../map/sync';
-import { fillMode, lastPaint, mapRef, paint, pinPlacing, resolveFillTarget, sheet, showToast, tab, zoom, dataVersion, type FillMode } from '../state/ui';
+import { fillMode, lastPaint, mapRef, paint, pinPlacing, resolveFillTarget, sheet, showToast, tab, zoom, dataVersion, timelineOnMap, timelinePeriod, type FillMode } from '../state/ui';
 import { marks, settings, spots, stays, requestPersistence, updateSettings } from '../state/store';
 import { markKey, restoreMark, setMarkStatus } from '../db/repo';
 import { Icon } from './components/Icon';
@@ -112,6 +112,16 @@ export function MapView() {
           </>
         )}
         <StayBanner />
+        {timelineOnMap.value && (
+          <div class="map-chip" data-testid="timeline-chip">
+            <button class="link" onClick={() => (tab.value = 'timeline')}>
+              <Icon name="calendar" size={16} /> Where I went · {timelinePeriod.value.label}
+            </button>
+            <button class="icon-btn small" aria-label="Hide the timeline route" onClick={() => (timelineOnMap.value = false)}>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        )}
       </div>
 
       <div class="map-fabs">

@@ -29,9 +29,22 @@ Everything works **without signal**.
 **Camp spots, named or not**
 - Long-press the map anywhere, or tap **I'm here** to use GPS.
 - Spots with no name get an automatic offline description such as *"7.8 mi NW of Moab · Grand Co., UT"*.
-- Record land manager, road access, rig length, cell signal per carrier, water, shade, rating, tags, notes and photos.
+- Record land manager, road access, rig length, cell signal per carrier, water, shade, rating, tags and notes.
 - **Secret** spots never appear in share links or shared images.
 - **Navigate** opens Google Maps at the exact coordinates.
+
+**Photos & videos at full quality**
+- Add photos and videos to any camp spot or place, each with its own caption. Originals are never shrunk.
+- **Suggest:** in the Android app, Roamlog looks in your phone's gallery for photos and videos taken on the days you were there and preselects them. Nothing is copied: they stay in your gallery. On a computer, pick a batch of files and the ones taken on those dates are selected for you (from the photo's EXIF date).
+- **Stored where you choose, never on Roamlog's server:** on the device, in a folder on your computer (Chrome/Edge), and in your **own** cloud: Google Photos, Google Drive, Dropbox, OneDrive, or your own Nextcloud/Synology/WebDAV server. Connect once in More → Photos & videos and every new photo uploads by itself, from every device signed in to your account. You can then let the app drop its local copies to save space.
+- Apple iCloud can't be used: Apple offers no way for Android or web apps to save to iCloud.
+
+**Notes tied to the time you were there:** write dated notes (one day or a range, optionally a time) on a spot, a place or a trip. Each note can have its own photos.
+
+**Timeline: where you were, when**
+- Visits to places take **date ranges** (e.g. Utah, May 2–6). Together with camp stays, notes and photos they build one timeline.
+- Pick **all time, this year, last year, the last 30 days, a trip, or any dates**, or ask "where was I on…?".
+- Show the route on the map, export it as GPX, make a **timeline image** (a 1080×1920 picture with the numbered route, totals, the list and up to four photos), or share a **timeline link**.
 
 **Sunrise, sunset and moon** for every spot, in the spot's own time zone:
 - first and last light, golden hour, and when it gets fully dark
@@ -54,14 +67,14 @@ Everything works **without signal**.
 - Export spots, or a whole trip with its route, to Gaia, onX, Google Earth or a GPS. One spot can also be shared as GPX.
 - Import GPX, KML, KMZ (Google My Maps) or CSV (iOverlander). Duplicates are skipped, and each spot's type and land manager are guessed.
 
-**Shareable image:** a 1080×1350 picture of your filled-in map (world, USA, the current view, or one trip) with your stats.
+**Shareable images:** a 1080×1350 picture of your filled-in map (world, USA, the current view, or one trip) with your stats, or the 1080×1920 timeline picture above.
 
 **Accounts and sync**
 - Sign up with email and password. Each account has its own data.
-- Places, spots, trips, photos, lists and costs sync between all your devices: changes appear on your other devices within seconds when online, and changes made offline sync later.
+- Places, spots, trips, notes, lists, costs and photo details (captions, dates, where each file is) sync between all your devices: changes appear on your other devices within seconds when online, and changes made offline sync later. Photo and video files themselves go to your own storage, not to the sync server.
 - On a shared device, each person signs in to their own account.
 
-**Share links:** send a read-only web link to your whole map or one trip. It stays up to date as you sync, and you can turn it off at any time.
+**Share links:** send a read-only web link to your whole map, one trip, or your timeline for a period (say, "2025"). Whoever opens it can pick any dates on the timeline and the list and route on the map follow. Links stay up to date as you sync, never include secret spots or photos, include notes only if you allow it, and can be turned off at any time.
 
 **Offline maps**
 - Borders, labels, cities and parks are built in.
@@ -82,10 +95,55 @@ Two settings still need to be changed in the Supabase dashboard. They can't be s
 
 Free Supabase projects pause after a week without activity. The **Keep sync server awake** workflow pings the project twice a week to prevent that.
 
+## Photo storage: connecting people's own clouds
+
+Roamlog never stores photos or videos in Supabase. Each person keeps them on their device and, if they like, in their own cloud account. The **storage-auth** Edge Function ([`supabase/functions/storage-auth`](supabase/functions/storage-auth/index.ts)) handles the one-time "Connect" sign-in and keeps each person's long-lived login on the server. The app then gets a short-lived access token whenever it needs one, on any of that person's devices, and uploads straight to their cloud.
+
+**Your own server (WebDAV)** works right away. Each of the other services needs a free developer app that you, as the owner of Roamlog, register once. Until a service is registered, its Connect button says "Not set up yet". It turns on by itself after you add the keys; no app update is needed.
+
+Every service asks for the same **redirect URL**:
+
+```
+https://mnyyixprcboanzqaltgn.supabase.co/functions/v1/storage-auth/callback
+```
+
+The keys go in **Supabase dashboard → Edge Functions → Secrets** (project `mnyyixprcboanzqaltgn`).
+
+### Google Photos and Google Drive (one Google app covers both)
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project called "Roamlog".
+2. **APIs & Services → Library:** enable **Google Drive API** and **Photos Library API**.
+3. **Google Auth Platform → Branding / Audience:** app name Roamlog, user type **External**. Under **Data access**, add the scopes `.../auth/drive.file`, `.../auth/photoslibrary.appendonly`, `.../auth/photoslibrary.readonly.appcreateddata` and `.../auth/photoslibrary.edit.appcreateddata`.
+4. **Clients → Create client → Web application.** Add the redirect URL above under **Authorized redirect URIs**.
+5. Add secrets `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+6. **Publish the app** (Audience → Publish app). While it is in *Testing*, only test users you add can connect, and Google makes them reconnect every 7 days. Google Drive (`drive.file`) needs no review. Google Photos scopes need Google's verification before people outside your test-user list can use them; until then, Google Drive is the better choice for other people.
+
+Roamlog only sees photos it uploaded itself: it creates a "Roamlog" album in Google Photos or a "Roamlog" folder in Drive.
+
+### Dropbox
+
+1. At [dropbox.com/developers/apps](https://www.dropbox.com/developers/apps), choose **Create app → Scoped access → App folder**, named "Roamlog".
+2. **Permissions:** tick `files.content.write`, `files.content.read`, `files.metadata.read` and `account_info.read`, then **Submit**.
+3. **Settings → OAuth 2 → Redirect URIs:** add the redirect URL above.
+4. Add secrets `DROPBOX_APP_KEY` and `DROPBOX_APP_SECRET`.
+5. A new Dropbox app can be connected by up to 500 people. Click **Apply for production** when you need more.
+
+Files go into each person's **Apps/Roamlog** folder.
+
+### Microsoft OneDrive
+
+1. In the [Azure portal](https://portal.azure.com/), open **Microsoft Entra ID → App registrations → New registration**. Name it "Roamlog", choose **Accounts in any organizational directory and personal Microsoft accounts**, and set **Redirect URI → Web** to the URL above.
+2. **Certificates & secrets → New client secret.** Copy the *value*. It expires (24 months at most), so put a reminder in your calendar to make a new one.
+3. **API permissions → Microsoft Graph → Delegated:** add `Files.ReadWrite.AppFolder`, `offline_access`, `openid`, `email` and `User.Read`.
+4. Add secrets `MICROSOFT_CLIENT_ID` (the *Application (client) ID*) and `MICROSOFT_CLIENT_SECRET`.
+
+Files go into each person's **Apps/Roamlog** folder in OneDrive.
+
 ## Android app
 
 - The APK is a [Capacitor](https://capacitorjs.com) wrapper around the same web app, with all map data bundled inside so it works offline from the very first launch.
 - The **Android app (APK)** workflow builds a signed APK on every push and publishes it as the latest GitHub Release.
+- A small built-in plugin (`PhotoLibraryPlugin.java`) reads the phone's gallery by date so the app can suggest photos from when you were somewhere. Android asks for photo access the first time; choosing "selected photos only" also works.
 
 **Signing:**
 - For easy setup, the release key is in the repo (`android/app/roamlog-release.p12`, password `roamlog-sideload`). Every build can therefore update the previous one.
@@ -131,7 +189,9 @@ E2E_EMAIL_A=… E2E_EMAIL_B=… E2E_PASSWORD=… npx vitest run tests/integratio
 | `src/domain/` | Pure logic: stay rules, roll-ups, stats, sun & moon, dates, geo |
 | `src/data/` | Data loading, reverse geocoding, search, weather, GPX/KML export, importer |
 | `src/db/` | Dexie schema (one database per account), repository functions, backup |
-| `src/sync/` | Sync engine (last write wins, tombstones, photos), Supabase backend, accounts, share links |
+| `src/sync/` | Sync engine (last write wins, tombstones), Supabase backend, accounts, share links |
+| `src/media/` | Photos & videos: reading dates, thumbnails, device/folder storage, cloud providers, background uploads |
+| `src/domain/timeline.ts` | Builds the "where was I, when" timeline (pure, unit tested) |
 | `src/offline/` | Tile math, the `cache://` tile protocol (saved areas, works in the app too), area downloader |
 | `src/share/` | Shareable image renderer |
 | `src/ui/` | Preact screens, sheets, trips (planner, checklists, costs), account and share link UI, share viewer |

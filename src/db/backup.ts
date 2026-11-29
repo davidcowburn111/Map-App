@@ -1,8 +1,8 @@
 import { db, loadSettings, saveSettings, SYNC_TABLES, keyField, type SyncTable } from './db';
-import type { Checklist, Expense, Mark, Photo, Spot, Stay, Trip } from './types';
+import type { Checklist, Entry, Expense, Mark, Photo, Spot, Stay, Trip } from './types';
 import { shareOrSaveFile } from '../platform';
 
-type BackupPhoto = Omit<Photo, 'blob' | 'thumb'> & { blob?: string; thumb?: string };
+type BackupPhoto = Omit<Photo, 'blob' | 'thumb' | 'original'> & { blob?: string; thumb?: string };
 
 export interface BackupFile {
   app: 'roamlog';
@@ -14,6 +14,7 @@ export interface BackupFile {
   trips: Trip[];
   checklists?: Checklist[];
   expenses?: Expense[];
+  entries?: Entry[];
   photos?: BackupPhoto[];
   settings?: unknown;
 }
@@ -36,20 +37,22 @@ async function dataUrlToBlob(u: string): Promise<Blob> {
 }
 
 export async function buildBackup(includePhotos: boolean): Promise<BackupFile> {
-  const [marks, spots, stays, trips, checklists, expenses, settings] = await Promise.all([
+  const [marks, spots, stays, trips, checklists, expenses, entries, settings] = await Promise.all([
     db.marks.toArray(),
     db.spots.toArray(),
     db.stays.toArray(),
     db.trips.toArray(),
     db.checklists.toArray(),
     db.expenses.toArray(),
+    db.entries.toArray(),
     loadSettings(),
   ]);
-  const file: BackupFile = { app: 'roamlog', version: 1, exportedAt: new Date().toISOString(), marks, spots, stays, trips, checklists, expenses, settings };
+  const file: BackupFile = { app: 'roamlog', version: 1, exportedAt: new Date().toISOString(), marks, spots, stays, trips, checklists, expenses, entries, settings };
   if (includePhotos) {
     const photos = await db.photos.toArray();
     file.photos = await Promise.all(
-      photos.map(async (p) => ({ ...p, blob: p.blob ? await blobToDataUrl(p.blob) : undefined, thumb: p.thumb ? await blobToDataUrl(p.thumb) : undefined })),
+      // Originals stay out of backups (they are large and remain in your phone's gallery); the HQ copy is included.
+      photos.map(async ({ original: _o, ...p }) => ({ ...p, blob: p.blob ? await blobToDataUrl(p.blob) : undefined, thumb: p.thumb ? await blobToDataUrl(p.thumb) : undefined })),
     );
   }
   return file;
@@ -90,10 +93,11 @@ export async function restoreBackup(data: BackupFile, mode: 'merge' | 'replace')
     trips: data.trips,
     checklists: data.checklists ?? [],
     expenses: data.expenses ?? [],
+    entries: data.entries ?? [],
     photos,
   };
   const t = Date.now();
-  await db.transaction('rw', [db.marks, db.spots, db.stays, db.trips, db.photos, db.checklists, db.expenses, db.tombstones], async () => {
+  await db.transaction('rw', [db.marks, db.spots, db.stays, db.trips, db.photos, db.checklists, db.expenses, db.entries, db.tombstones], async () => {
     for (const table of SYNC_TABLES) {
       const tbl = db.table(table);
       const kf = keyField(table);

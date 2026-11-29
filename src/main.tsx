@@ -20,6 +20,7 @@ async function boot() {
   render(<App />, root);
   if (!isNative) setupPwa();
   void startAccount();
+  void import('./media/setup').then((m) => m.setupMedia());
   if (isNative) void import('./native').then((m) => m.setupNative());
 }
 

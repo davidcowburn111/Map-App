@@ -1,5 +1,5 @@
 import { db, loadSettings, tomb, uid } from './db';
-import type { Checklist, ChecklistItem, Expense, LayerId, Mark, PlanDay, PlanStop, Spot, Stay, Trip, Visit } from './types';
+import type { Checklist, ChecklistItem, Entry, Expense, LayerId, Mark, PlanDay, PlanStop, Spot, Stay, Trip, Visit } from './types';
 import type { Status } from '../domain/status';
 import { addDays, dayNum, todayISO, type ISODate } from '../domain/dates';
 
@@ -339,4 +339,34 @@ export async function deleteExpense(id: string) {
     await tomb('expenses', id);
     await db.expenses.delete(id);
   });
+}
+
+// ---------------- journal notes (tied to a date or date range) ----------------
+export async function saveEntry(e: Partial<Entry> & { start: ISODate; text: string }): Promise<Entry> {
+  const t = now();
+  const existing = e.id ? await db.entries.get(e.id) : undefined;
+  const tripId = e.tripId ?? existing?.tripId ?? (await tripForDate(e.start));
+  const row: Entry = { ...existing, ...e, ...(tripId ? { tripId } : {}), id: existing?.id ?? e.id ?? uid(), createdAt: existing?.createdAt ?? t, updatedAt: t };
+  if (row.end && row.end < row.start) row.end = row.start;
+  await db.entries.put(row);
+  return row;
+}
+
+export async function deleteEntry(id: string) {
+  await db.transaction('rw', [db.entries, db.photos, db.tombstones], async () => {
+    // Photos stay with their spot/place; they just stop belonging to this note.
+    for (const p of await db.photos.where('entryId').equals(id).toArray()) await db.photos.put({ ...p, entryId: undefined, updatedAt: now() });
+    await tomb('entries', id);
+    await db.entries.delete(id);
+  });
+}
+
+/** Add a visit covering a day or a range of days. */
+export async function addVisitRange(key: string, start: ISODate, end?: ISODate, note?: string) {
+  const m = await db.marks.get(key);
+  if (!m) return;
+  const tripId = await tripForDate(start);
+  const v = { date: start, ...(end && end > start ? { end } : {}), ...(tripId ? { tripId } : {}), ...(note ? { note } : {}) };
+  const visits = [...m.visits, v].sort((a, b) => a.date.localeCompare(b.date));
+  await db.marks.put({ ...m, visits, tripIds: tripIdsOf(visits), updatedAt: now() });
 }

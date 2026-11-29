@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { Checklist, Expense, KV, Mark, Photo, SavedArea, Settings, Spot, Stay, Tombstone, Trip, WeatherCache } from './types';
+import type { Checklist, Entry, Expense, KV, Mark, Photo, SavedArea, Settings, Spot, Stay, Tombstone, Trip, WeatherCache } from './types';
 import { DEFAULT_RULES } from '../domain/stayRules';
 
 export class AppDB extends Dexie {
@@ -14,6 +14,7 @@ export class AppDB extends Dexie {
   checklists!: EntityTable<Checklist, 'id'>;
   expenses!: EntityTable<Expense, 'id'>;
   weather!: EntityTable<WeatherCache, 'key'>;
+  entries!: EntityTable<Entry, 'id'>;
 
   constructor(name = GUEST_DB) {
     super(name);
@@ -44,6 +45,19 @@ export class AppDB extends Dexie {
             p.updatedAt ??= p.createdAt;
           }),
       );
+    this.version(3)
+      .stores({
+        photos: '&id, spotId, placeKey, entryId, takenAt, createdAt, updatedAt',
+        entries: '&id, start, spotId, placeKey, tripId, updatedAt',
+      })
+      .upgrade((tx) =>
+        tx
+          .table('photos')
+          .toCollection()
+          .modify((p: Photo) => {
+            p.takenAt ??= p.createdAt;
+          }),
+      );
   }
 }
 
@@ -65,7 +79,7 @@ export function useDatabase(name: string): AppDB {
 }
 
 /** Tables that sync to your account (areas, weather and kv stay on this device). */
-export const SYNC_TABLES = ['marks', 'spots', 'stays', 'trips', 'photos', 'checklists', 'expenses'] as const;
+export const SYNC_TABLES = ['marks', 'spots', 'stays', 'trips', 'photos', 'checklists', 'expenses', 'entries'] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 export const keyField = (t: SyncTable) => (t === 'marks' ? 'key' : 'id');
 
@@ -89,6 +103,10 @@ export const DEFAULT_SETTINGS: Settings = {
   currency: 'USD',
   displayName: '',
   exportSkipSecret: false,
+  mediaCloud: null,
+  mediaLocal: 'device',
+  keepLocalCopies: true,
+  shareNotes: false,
 };
 
 export async function loadSettings(): Promise<Settings> {
@@ -103,7 +121,7 @@ export async function loadSettings(): Promise<Settings> {
 }
 
 /** Settings that follow your account to other devices (the rest, like the base map, are per device). */
-export const SYNCED_SETTINGS = ['implied', 'units', 'stayRules', 'carriers', 'backupReminderDays', 'activeTripId', 'currency', 'displayName', 'exportSkipSecret'] as const;
+export const SYNCED_SETTINGS = ['implied', 'units', 'stayRules', 'carriers', 'backupReminderDays', 'activeTripId', 'currency', 'displayName', 'exportSkipSecret', 'mediaCloud', 'shareNotes'] as const;
 
 export async function saveSettings(patch: Partial<Settings>, opts: { fromSync?: number } = {}): Promise<Settings> {
   const next = { ...(await loadSettings()), ...patch };

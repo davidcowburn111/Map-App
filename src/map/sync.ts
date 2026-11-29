@@ -2,7 +2,10 @@
 import { computed, effect, signal } from '@preact/signals';
 import type { FeatureCollection } from 'geojson';
 import { areas, marks, settings, spots, stays, trips } from '../state/store';
-import { dataVersion, mapRef, planTripId, routeTripId, showAreas } from '../state/ui';
+import { dataVersion, mapRef, planTripId, routeTripId, showAreas, timelineOnMap, timelinePeriod } from '../state/ui';
+import { currentTimeline } from '../ui/timelineData';
+import { timelineRoute } from '../domain/timeline';
+import { entries, mediaIndex } from '../state/store';
 import { rollup, type Lookups, type PlaceRollup, type RollupMark, type RollupSpot } from '../domain/implied';
 import { index, loadManifest, type Manifest } from '../data/loader';
 import { STATUS_BY_ID } from '../domain/status';
@@ -27,7 +30,7 @@ export function makeLookups(m: Manifest | null): Lookups {
 /** Place roll-ups (explicit + implied status per place), recomputed when data changes. */
 export const rollups = computed<Map<string, PlaceRollup>>(() => {
   void dataVersion.value; // re-run once cities/parks load so their parents resolve
-  const ms: RollupMark[] = marks.value.map((m) => ({ layer: m.layer, placeId: m.placeId, status: m.status, dates: m.visits.map((v) => v.date) }));
+  const ms: RollupMark[] = marks.value.map((m) => ({ layer: m.layer, placeId: m.placeId, status: m.status, dates: m.visits.flatMap((v) => (v.end ? [v.date, v.end] : [v.date])) }));
   const stayDates = new Map<string, string[]>();
   for (const s of stays.value) {
     const arr = stayDates.get(s.spotId) ?? [];
@@ -131,6 +134,21 @@ export function startMapSync() {
       if (stops.length >= 2) fc.features.push({ type: 'Feature', properties: { color: trip.color }, geometry: { type: 'LineString', coordinates: stops.map((s) => [s.lng, s.lat]) } });
     }
     ctl.setGeoJSON('plan', fc);
+  });
+
+  // Timeline route for the chosen period ("where I went")
+  effect(() => {
+    const ctl = mapRef.current;
+    if (!ctl) return;
+    void dataVersion.value, marks.value, stays.value, spots.value, entries.value, mediaIndex.value;
+    const fc: FeatureCollection = { type: 'FeatureCollection', features: [] };
+    if (timelineOnMap.value) {
+      const p = timelinePeriod.value;
+      const { coords, labels } = timelineRoute(currentTimeline(p.from, p.to).items);
+      coords.forEach((c, i) => fc.features.push({ type: 'Feature', properties: { n: String(i + 1), name: labels[i] }, geometry: { type: 'Point', coordinates: c } }));
+      if (coords.length >= 2) fc.features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
+    }
+    ctl.setGeoJSON('timeline', fc);
   });
 
   // Saved offline area outlines

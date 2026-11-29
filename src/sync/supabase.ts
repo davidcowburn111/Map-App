@@ -13,8 +13,6 @@ export function getClient(): Promise<SupabaseClient> {
   ));
 }
 
-const BUCKET = 'photos';
-
 export class SupabaseBackend implements SyncBackend {
   constructor(
     private sb: SupabaseClient,
@@ -33,19 +31,4 @@ export class SupabaseBackend implements SyncBackend {
     if (error) throw new Error(error.message);
   }
 
-  async uploadPhoto(path: string, blob: Blob): Promise<void> {
-    const { error } = await this.sb.storage.from(BUCKET).upload(path, blob, { upsert: true, contentType: blob.type || 'image/webp' });
-    if (error) throw new Error(error.message);
-  }
-
-  async downloadPhoto(path: string): Promise<Blob> {
-    const { data, error } = await this.sb.storage.from(BUCKET).download(path);
-    if (error || !data) throw new Error(error?.message ?? 'download failed');
-    return data;
-  }
-
-  async removePhotos(paths: string[]): Promise<void> {
-    const { error } = await this.sb.storage.from(BUCKET).remove(paths);
-    if (error) throw new Error(error.message);
-  }
 }
